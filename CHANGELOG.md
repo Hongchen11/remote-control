@@ -2,6 +2,10 @@
 
 ## 0.9.0 — unreleased
 
+### Added
+
+- A `Dockerfile` for the relay rendezvous server (Python standard library plus `cryptography` only, UDP 47801) with a small `remotecontrol.relay_main` entry point that avoids the host-only `av`/`numpy` imports, and relay run notes in the README (#131).
+
 ### Fixed
 
 - Documentation test counts are up to date again: `docs/ROADMAP.md`, `docs/TESTING.md` and the README now report 198 Python tests and 52 JVM tests, and `docs/TESTING.md` lists `test_clipboard.py`, `test_power.py` and `test_smoke.py` (#114).
