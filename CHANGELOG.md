@@ -2,6 +2,10 @@
 
 ## 0.9.0 — unreleased
 
+### Added
+
+- A `Dockerfile` for the relay rendezvous server (Python standard library plus `cryptography` only, UDP 47801) with a small `remotecontrol.relay_main` entry point that avoids the host-only `av`/`numpy` imports, and relay run notes in the README (#131).
+
 - **Relay rooms are tied to the pairing key:** every relay control message now carries a proof made with the pairing key. A stranger who knows the room code cannot claim or join the room, and datagrams from unpaired addresses are dropped.
 - **Tray tooltip shows the app version (#117):** the Windows tray tooltip now includes the installed RemoteControl version alongside its current state and connected-client count.
 - **QR scan clears old optional fields:** a scan for a new laptop (new host id) now clears Tailscale, relay, room and the LAN fallback box, so values from the last laptop do not stay. A scan for a saved laptop loads its saved values. Checked on a real phone.

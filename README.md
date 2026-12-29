@@ -225,6 +225,26 @@ Install [Tailscale](https://tailscale.com/download) on the laptop and the
 phone, sign both in to the same network, and use the laptop's `100.x.y.z`
 address in the app.
 
+### Running the relay (optional)
+
+The relay is a small UDP rendezvous server for connections that cannot reach the laptop directly (see [docs/PROTOCOL.md](docs/PROTOCOL.md)). It only forwards encrypted datagrams between the phone and the host; rooms are bound to the pairing key, so the relay cannot read session traffic. It listens on UDP 47801 by default.
+
+With Docker (the image installs only `cryptography` on top of the Python standard library):
+
+```bash
+docker build -t remotecontrol-relay .
+docker run -d --name remotecontrol-relay -p 47801:47801/udp remotecontrol-relay
+```
+
+Without Docker, from a checkout with the agent dependencies installed:
+
+```bash
+cd agent
+python -m remotecontrol relay --bind 0.0.0.0 --port 47801
+```
+
+`--bind` and `--port` are optional and default to `0.0.0.0` and `47801`. If the relay runs on a server, forward UDP 47801 to it and point the phone and host at that address.
+
 ### Wake the laptop from the phone
 
 The main screen has a **Wake laptop** button. It works when the laptop is on
