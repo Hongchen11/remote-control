@@ -35,3 +35,5 @@ Thanks for your interest. Issues and pull requests are welcome.
 
 Do not report security problems in a public issue. See
 [SECURITY.md](SECURITY.md).
+
+For Android user-interface changes, please follow the [Android visual design guidelines](docs/ANDROID_DESIGN.md).

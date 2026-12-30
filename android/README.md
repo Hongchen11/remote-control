@@ -106,3 +106,5 @@ app/src/main/java/com/example/remotecontrol/
   Laptops.kt                saved laptop list model and JSON (no Android types)
 app/src/test/java/.../ProtocolVectorsTest.kt   parity tests vs Python
 ```
+
+Visual design: see the [Android visual design guidelines](../docs/ANDROID_DESIGN.md).
