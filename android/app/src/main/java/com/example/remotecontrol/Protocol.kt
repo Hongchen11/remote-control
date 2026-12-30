@@ -200,6 +200,48 @@ fun parseRejectReason(datagram: ByteArray, offset: Int = 0, length: Int = datagr
     return datagram[offset + HEADER_SIZE].toInt() and 0xFF
 }
 
+// Feedback packet (T_STATS): phone -> host every 250 ms. Mirrors STATS_FMT in
+// protocol.py: frames_received, frames_lost, jitter_us, decode_us, rtt_us and
+// requested_bitrate, all u32.
+const val STATS_SIZE = 24
+const val STATS_BITRATE_MIN = 200_000
+const val STATS_BITRATE_MAX = 20_000_000
+
+data class StatsFeedback(
+    val framesReceived: Int,
+    val framesLost: Int,
+    val jitterUs: Int,
+    val decodeUs: Int,
+    val rttUs: Int,
+    val requestedBitrate: Int,
+)
+
+fun packStats(
+    framesReceived: Int,
+    framesLost: Int,
+    jitterUs: Int,
+    decodeUs: Int,
+    rttUs: Int,
+    requestedBitrate: Int,
+): ByteArray {
+    val b = ByteArray(STATS_SIZE)
+    putU32(b, 0, framesReceived.coerceAtLeast(0))
+    putU32(b, 4, framesLost.coerceAtLeast(0))
+    putU32(b, 8, jitterUs.coerceAtLeast(0))
+    putU32(b, 12, decodeUs.coerceAtLeast(0))
+    putU32(b, 16, rttUs.coerceAtLeast(0))
+    putU32(b, 20, requestedBitrate.coerceAtLeast(0))
+    return b
+}
+
+fun unpackStats(payload: ByteArray): StatsFeedback {
+    if (payload.size < STATS_SIZE) throw ProtocolException("short stats packet")
+    return StatsFeedback(
+        u32(payload, 0), u32(payload, 4), u32(payload, 8),
+        u32(payload, 12), u32(payload, 16), u32(payload, 20),
+    )
+}
+
 // Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text
 // is cut on a UTF-8 character boundary. Matches CLIPBOARD_MAX_BYTES in
 // protocol.py.

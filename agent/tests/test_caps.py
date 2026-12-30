@@ -108,8 +108,8 @@ def test_host_negotiates_caps_with_new_phone():
         h.start()
         c = PhoneClient("127.0.0.1", h.address[1], h.code, h.host_id.hex())
         assert c.connect(3.0)
-        assert c.caps == (CAP_REJECT_REASON, (CODEC_H264,))
-        assert h.session_caps == (CAP_REJECT_REASON, (CODEC_H264,))
+        assert c.caps == (CAP_FEEDBACK | CAP_REJECT_REASON, (CODEC_H264,))
+        assert h.session_caps == (CAP_FEEDBACK | CAP_REJECT_REASON, (CODEC_H264,))
     finally:
         if c is not None:
             c.close()

@@ -48,7 +48,7 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x12 | KEYFRAME_REQ | phone -> host | empty |
 | 0x13 | PING | phone -> host | `<u64 client_send_ns, u64 nonce>` |
 | 0x14 | PONG | host -> phone | PING payload + `<u64 host_now_ns>` |
-| 0x15 | STATS | reserved | not used yet |
+| 0x15 | STATS | phone -> host | `<u32 frames_received, u32 frames_lost, u32 jitter_us, u32 decode_us, u32 rtt_us, u32 requested_bitrate>` every 250 ms (see below) |
 | 0x16 | QUALITY | phone -> host | `<u16 fps, u32 bitrate_bps>` (fps 5..120, bitrate 200 kbps..20 Mbps) |
 | 0x17 | HELLO_REJECT | host -> phone | `<u8 reason>`; plaintext header + 1 byte (type 0x17, same session as the bad HELLO) |
 | 0x1B | IDLE | phone -> host | `<u8 idle>`: 1 = no input for N seconds, 0 = input is back |
@@ -126,8 +126,8 @@ offset size field
 - An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
   block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
   capabilities. Both cases keep the v1 behaviour.
-- This version advertises only the reject reason flag and H.264. The other
-  flags and H.265 are reserved for later features.
+- This version advertises the feedback and reject reason flags and H.264. The
+  other flags and H.265 are reserved for later features.
 
 `HELLO_REJECT` is the plaintext 20-byte header followed by one reason byte:
 `1` bad code, `2` busy, `3` waiting for approval on the laptop, `4` old
@@ -135,6 +135,28 @@ version. An old host sends the header only; the phone then sees no reason.
 A plaintext reason can be forged by an on-path attacker, so the phone uses it
 only to choose the message it shows and to stop retrying; it never trusts it
 for access.
+
+### Feedback packet (STATS)
+
+When both sides advertise `CAP_FEEDBACK`, the phone sends `STATS` every 250 ms.
+The 24-byte payload holds the counters of that window:
+
+```
+offset size field
+0      4    frames_received   frames that completed in the window
+4      4    frames_lost       frames missing from a frame_id gap
+8      4    jitter_us         mean change of capture-to-receive time
+12     4    decode_us         mean decode time of the window
+16     4    rtt_us            last PING round-trip time
+20     4    requested_bitrate bitrate the phone asks for (0 = no request)
+```
+
+All fields are unsigned 32-bit little endian. The host stores the last report
+and its counters in `stats_snapshot()`. When `requested_bitrate` is not 0 and
+differs from the current target by 10 % or more, the host moves the encoder
+bitrate (clamped to 200 kbps..20 Mbps) at the next frame, like `QUALITY`. A
+small change is ignored, so the encoder is not rebuilt on every packet. A host
+without `CAP_FEEDBACK` (old phone or old host) gets no `STATS` packets.
 
 ### Video
 
@@ -410,6 +432,7 @@ overrides the saved value for that run.
 | Video meta `<QQHHBBxx` | `protocol.py` | `Protocol.kt` |
 | Input events | `inputs.py` | `Protocol.kt` |
 | Capability block `<BIB...>` in HELLO / HELLO_ACK, reject reason byte | `protocol.py` | `Protocol.kt` |
+| Feedback packet `<IIIIII>` in STATS | `protocol.py` | `Protocol.kt` |
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Private payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Clipboard payloads `<u8 status, utf8>` / 8192-byte cut | `protocol.py` | `Protocol.kt` |
