@@ -51,9 +51,9 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        previewView = SurfaceView(this).apply { contentDescription = "Camera preview for scanning the pairing QR code" }
+        previewView = SurfaceView(this).apply { contentDescription = getString(R.string.cd_qr_preview) }
         statusText = TextView(this).apply {
-            text = "Point the phone at the QR code on the laptop screen."
+            text = getString(R.string.qr_scan_hint)
             setTextColor(Color.WHITE)
             setBackgroundColor(0xB3000000.toInt())
             textSize = 15f
@@ -61,8 +61,8 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER
         }
         val cancel = Button(this).apply {
-            text = "Cancel"
-            contentDescription = "Cancel QR code scanning"
+            text = getString(R.string.action_cancel)
+            contentDescription = getString(R.string.cd_qr_cancel)
             setOnClickListener { finish() }
         }
         val root = FrameLayout(this).apply {
@@ -99,8 +99,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 maybeStartCamera()
             } else {
-                statusText.text = "Camera permission is needed to scan the QR code. " +
-                    "You can still type the laptop details by hand."
+                statusText.text = getString(R.string.qr_permission_needed)
                 statusText.postDelayed({ finish() }, 2500)
             }
         }
@@ -157,7 +156,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             openCamera()
         } catch (e: Exception) {
             started = false
-            statusText.text = "Could not open the camera: ${e.message}"
+            statusText.text = getString(R.string.qr_camera_open_failed, e.message.orEmpty())
         }
     }
 
@@ -175,7 +174,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (cameraId == null) {
-            statusText.text = "No back camera found on this phone."
+            statusText.text = getString(R.string.qr_no_back_camera)
             return
         }
         val id = cameraId
@@ -196,7 +195,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                         runOnUiThread { finishWith(pairing) }
                     } else {
                         runOnUiThread {
-                            if (!isFinishing) statusText.text = "That QR code is not a pairing code for this app. Still scanning..."
+                            if (!isFinishing) statusText.text = getString(R.string.qr_not_pairing)
                         }
                     }
                 }
@@ -210,7 +209,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                 try {
                     createSession(camera)
                 } catch (e: Exception) {
-                    runOnUiThread { statusText.text = "Camera session failed: ${e.message}" }
+                    runOnUiThread { statusText.text = getString(R.string.qr_session_failed, e.message.orEmpty()) }
                 }
             }
 
@@ -222,7 +221,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             override fun onError(camera: CameraDevice, error: Int) {
                 camera.close()
                 cameraDevice = null
-                runOnUiThread { statusText.text = "Camera error $error." }
+                runOnUiThread { statusText.text = getString(R.string.qr_camera_error, error) }
             }
         }, backgroundHandler)
     }
@@ -248,12 +247,12 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                     request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     session.setRepeatingRequest(request.build(), null, backgroundHandler)
                 } catch (e: Exception) {
-                    runOnUiThread { statusText.text = "Camera preview failed: ${e.message}" }
+                    runOnUiThread { statusText.text = getString(R.string.qr_preview_failed, e.message.orEmpty()) }
                 }
             }
 
             override fun onConfigureFailed(session: CameraCaptureSession) {
-                runOnUiThread { statusText.text = "Could not start the camera preview." }
+                runOnUiThread { statusText.text = getString(R.string.qr_preview_start_failed) }
             }
         }, backgroundHandler)
     }

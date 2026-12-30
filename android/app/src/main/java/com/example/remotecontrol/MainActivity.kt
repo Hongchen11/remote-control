@@ -94,18 +94,18 @@ class MainActivity : Activity() {
         val hasSavedLaptop = laptops.activeLaptop() != null
         laptops.activeLaptop()?.let { saved ->
             fillFromSaved(saved)
-            statusText.text = "Saved laptop loaded. Tap Connect or Find laptop."
+            statusText.text = getString(R.string.status_saved_loaded)
         }
 
         fun validCodeAndHost(): Boolean {
             val code = codeInput.text.toString().trim()
             val hostId = hostIdInput.text.toString().trim().replace("-", "")
             if (code.length < 6 || code.length > 64) {
-                statusText.text = "Enter the pairing token (or code) and the 16-character host id from the laptop agent."
+                statusText.text = getString(R.string.status_enter_code_host)
                 return false
             }
             if (hostId.length != 16 || hostId.any { it !in "0123456789abcdefABCDEF" }) {
-                statusText.text = "Host id must contain 16 hex characters (0-9, a-f)."
+                statusText.text = getString(R.string.status_bad_host_id)
                 return false
             }
             return true
@@ -140,9 +140,9 @@ class MainActivity : Activity() {
 
         fun confirmForgetAll(count: Int) {
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("Forget all laptops?")
-                .setMessage("The saved details for all $count laptop(s) are removed from the phone. You will need to pair again to reconnect.")
-                .setPositiveButton("Forget all") { _, _ ->
+                .setTitle(R.string.dlg_forget_all_title)
+                .setMessage(getString(R.string.dlg_forget_all_msg, count))
+                .setPositiveButton(R.string.action_forget_all) { _, _ ->
                     laptops = laptops.clearAll()
                     PairingStore.clearAll(this@MainActivity)
                     currentKey = ""
@@ -151,28 +151,28 @@ class MainActivity : Activity() {
                     portInput.setText("47800")
                     codeInput.setText("")
                     hostIdInput.setText("")
-                    statusText.text = "All saved laptops forgotten."
+                    statusText.text = getString(R.string.status_all_forgotten)
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.action_cancel, null)
                 .show()
         }
 
     fun showLaptops() {
             laptops = PairingStore.loadList(this)
             if (laptops.laptops.isEmpty()) {
-                statusText.text = "No saved laptops yet. Connect once to save one."
+                statusText.text = getString(R.string.status_no_saved)
                 return
             }
             val list = laptops.laptops
             val entries = list.map { s ->
                 val who = laptopName(s)
                 val where = if (s.host.isNotEmpty()) s.host else s.hostId
-                val mark = if (laptopKey(s) == laptops.active) " (last used)" else ""
-                "$who - $where$mark"
+                val mark = if (laptopKey(s) == laptops.active) getString(R.string.saved_last_used) else ""
+                getString(R.string.saved_entry, who, where, mark)
             }
-        val labels = (entries + "Forget all laptops").toTypedArray()
+        val labels = (entries + getString(R.string.action_forget_all_laptops)).toTypedArray()
             val dialog = AlertDialog.Builder(this@MainActivity)
-                .setTitle("Saved laptops")
+                .setTitle(R.string.action_saved_laptops)
                 .setItems(labels) { _, which ->
                     if (which == list.size) { confirmForgetAll(list.size); return@setItems }
                     val picked = list[which]
@@ -181,63 +181,63 @@ class MainActivity : Activity() {
                     currentKey = laptopKey(picked)
                     laptops = laptops.select(currentKey)
                     PairingStore.saveList(this, laptops)
-                    statusText.text = "Picked ${laptopName(picked)}. Tap Connect or Find laptop."
+                    statusText.text = getString(R.string.status_picked, laptopName(picked))
                 }
-                .setPositiveButton("Rename current", null)
-                .setNeutralButton("Delete current", null)
-                .setNegativeButton("Close", null)
+                .setPositiveButton(R.string.action_rename_current, null)
+                .setNeutralButton(R.string.action_delete_current, null)
+                .setNegativeButton(R.string.action_close, null)
             val shown = dialog.show()
             // Set the listeners after show() so a rename or delete does not
             // dismiss the list before it can be refreshed.
             shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val current = laptops.laptops.firstOrNull { laptopKey(it) == currentKey }
                 if (current == null) {
-                    statusText.text = "Pick a saved laptop first."
+                    statusText.text = getString(R.string.status_pick_saved)
                     return@setOnClickListener
                 }
                 val edit = EditText(this@MainActivity).apply {
                     setText(current.name)
-                    hint = "Laptop name"
+                    hint = getString(R.string.hint_laptop_name_short)
                     setSingleLine(true)
                 }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Rename laptop")
+                    .setTitle(R.string.dlg_rename_title)
                     .setView(edit)
-                    .setPositiveButton("Save") { _, _ ->
+                    .setPositiveButton(R.string.action_save) { _, _ ->
                         val name = edit.text.toString().trim()
                         laptops = laptops.rename(currentKey, name)
                         PairingStore.saveList(this, laptops)
                         if (laptopKey(current) == currentKey) nameInput.setText(name)
-                        statusText.text = "Renamed to ${laptopName(laptops.laptops.first { laptopKey(it) == currentKey })}"
+                        statusText.text = getString(R.string.status_renamed, laptopName(laptops.laptops.first { laptopKey(it) == currentKey }))
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.action_cancel, null)
                     .show()
                 shown.dismiss()
             }
             shown.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val current = laptops.laptops.firstOrNull { laptopKey(it) == currentKey }
                 if (current == null) {
-                    statusText.text = "Pick a saved laptop first."
+                    statusText.text = getString(R.string.status_pick_saved)
                     return@setOnClickListener
                 }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Delete ${laptopName(current)}?")
-                    .setMessage("The saved details for this laptop are removed from the phone.")
-                    .setPositiveButton("Delete") { _, _ ->
+                    .setTitle(getString(R.string.dlg_delete_title, laptopName(current)))
+                    .setMessage(R.string.dlg_delete_msg)
+                    .setPositiveButton(R.string.action_delete) { _, _ ->
                         laptops = laptops.remove(currentKey)
                         PairingStore.saveList(this, laptops)
                         val next = laptops.activeLaptop()
                         currentKey = laptops.active
                         if (next != null) {
                             fillFromSaved(next)
-                            statusText.text = "Deleted ${laptopName(current)}. ${laptopName(next)} loaded."
+                            statusText.text = getString(R.string.status_deleted_loaded, laptopName(current), laptopName(next))
                         } else {
                             nameInput.setText("")
                             showLastLink(null)
-                            statusText.text = "Deleted ${laptopName(current)}."
+                            statusText.text = getString(R.string.status_deleted, laptopName(current))
                         }
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.action_cancel, null)
                     .show()
                 shown.dismiss()
             }
@@ -258,16 +258,16 @@ class MainActivity : Activity() {
                     relayPort = relayText.substring(idx + 1).trim().toIntOrNull() ?: 0
                 }
                 if (relayHost.isEmpty() || relayPort !in 1..65535) {
-                    statusText.text = "Relay must be HOST:PORT, for example 203.0.113.5:47801, or leave it empty."
+                    statusText.text = getString(R.string.status_relay_bad)
                     return
                 }
             }
             val roomText = roomInput.text.toString().trim()
             if ((relayHost.isNotEmpty()) != roomText.isNotEmpty()) {
-                statusText.text = "Enter both a relay address and a room code, or leave both empty."
+                statusText.text = getString(R.string.status_relay_pair)
                 return
             }
-            statusText.text = "Opening session..."
+            statusText.text = getString(R.string.status_opening)
             val intent = Intent(this, SessionActivity::class.java).apply {
                 putExtra("host", reachHost())
                 putExtra("port", port)
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
                 currentKey = laptopKey(saved)
                 laptops = laptops.select(currentKey)
                 PairingStore.saveList(this, laptops)
-                statusText.text = "Found ${laptopName(saved)} at ${hit.ip}. Tap Connect."
+                statusText.text = getString(R.string.status_found_saved, laptopName(saved), hit.ip)
                 return
             }
             nameInput.setText("")
@@ -308,14 +308,14 @@ class MainActivity : Activity() {
             if (hit.info.helperPort != DEFAULT_HELPER_PORT || helperPortInput.text.isBlank()) {
                 helperPortInput.setText(hit.info.helperPort.toString())
             }
-            statusText.text = "Found laptop at ${hit.ip}. Enter the code, then tap Connect."
+            statusText.text = getString(R.string.status_found_new, hit.ip)
         }
 
         // Collect beacons for the full timeout. When a host id is typed or
         // saved, keep only that laptop so other laptops on the same network
         // are never picked. With no host id, let the user choose by name.
         fun discover(timeoutMs: Int, targetHostId: String, onDone: (BeaconHit?) -> Unit = {}) {
-            statusText.text = "Looking for a laptop on this Wi-Fi..."
+            statusText.text = getString(R.string.status_looking)
             Thread {
                 val wanted = targetHostId.trim().lowercase().replace("-", "")
                 val found = LinkedHashMap<String, BeaconHit>()
@@ -356,11 +356,11 @@ class MainActivity : Activity() {
                         list.size == 1 -> onDone(list[0])
                         else -> {
                             val labels = list.map { b ->
-                                val who = if (b.info.hostname.isNotEmpty()) "${b.info.hostname} - " else ""
-                                "$who${b.ip} (${b.info.hostId.take(8)})"
+                                val who = if (b.info.hostname.isNotEmpty()) getString(R.string.beacon_hostname_prefix, b.info.hostname) else ""
+                                getString(R.string.beacon_entry, who, b.ip, b.info.hostId.take(8))
                             }.toTypedArray()
                             AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Choose your laptop")
+                                .setTitle(R.string.dlg_choose_laptop)
                                 .setItems(labels) { _, which -> onDone(list[which]) }
                                 .setOnCancelListener { onDone(null) }
                                 .show()
@@ -375,9 +375,9 @@ class MainActivity : Activity() {
             discover(3000, target) { hit ->
                 if (hit == null) {
                     statusText.text = if (target.isNotEmpty()) {
-                        "No laptop with this host id found on this Wi-Fi. Check the host id and try again."
+                        getString(R.string.status_no_host_found)
                     } else {
-                        "No laptop found on this Wi-Fi. Type the address and port by hand."
+                        getString(R.string.status_no_laptop)
                     }
                 } else {
                     fillFromDiscovery(hit)
@@ -397,7 +397,7 @@ class MainActivity : Activity() {
             val host = hostInput.text.toString().trim()
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
             if (host.isEmpty() || port <= 0 || port > 65535) {
-                statusText.text = "Enter a valid laptop address and UDP port."
+                statusText.text = getString(R.string.status_bad_address_port)
                 return@setOnClickListener
             }
             if (!validCodeAndHost()) return@setOnClickListener
@@ -409,33 +409,33 @@ class MainActivity : Activity() {
             val ts = tailscaleInput.text.toString().trim()
             val wakeAddress = if (ts.isNotEmpty()) ts else hostInput.text.toString().trim()
             if (wakeAddress.isEmpty()) {
-                statusText.text = "Enter the laptop address, or a Tailscale address, then tap Wake laptop."
+                statusText.text = getString(R.string.status_enter_wake_addr)
                 return@setOnClickListener
             }
             if (!validCodeAndHost()) return@setOnClickListener
             val helperPort = helperPortInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HELPER_PORT
             if (helperPort == 0) {
-                statusText.text = "The wake helper is off on the laptop. Start it with: python -m remotecontrol helper"
+                statusText.text = getString(R.string.status_helper_off)
                 return@setOnClickListener
             }
             if (helperPort !in 1..65535) {
-                statusText.text = "Wake helper port must be between 1 and 65535."
+                statusText.text = getString(R.string.status_bad_helper_port)
                 return@setOnClickListener
             }
             val mac = macInput.text.toString().trim().lowercase()
             if (mac.isNotEmpty() && !isValidMac(mac)) {
-                statusText.text = "MAC address must be 12 hex characters, for example aabbccddeeff."
+                statusText.text = getString(R.string.status_bad_mac)
                 return@setOnClickListener
             }
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
             if (port <= 0 || port > 65535) {
-                statusText.text = "Enter a valid UDP port for the laptop."
+                statusText.text = getString(R.string.status_bad_udp_port)
                 return@setOnClickListener
             }
             saveCurrent()
             activeWake?.stop()
             wakeButton.isEnabled = false
-            statusText.text = "Waking the laptop..."
+            statusText.text = getString(R.string.status_waking)
             val wake = WakeClient(
                 helperAddress = wakeAddress,
                 helperPort = helperPort,
@@ -446,9 +446,9 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             statusText.text = when (state) {
-                                WAKE_STATE_RUNNING -> "Laptop is awake and ready. Connecting..."
-                                WAKE_STATE_STARTED -> "Laptop is starting. Waiting for it to be ready..."
-                                WAKE_STATE_STARTING -> "Laptop is starting. This can take a moment..."
+                                WAKE_STATE_RUNNING -> getString(R.string.status_wake_running)
+                                WAKE_STATE_STARTED -> getString(R.string.status_wake_started)
+                                WAKE_STATE_STARTING -> getString(R.string.status_wake_starting)
                                 else -> statusText.text
                             }
                         }
@@ -459,7 +459,7 @@ class MainActivity : Activity() {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             activeWake = null
                             wakeButton.isEnabled = true
-                            statusText.text = "Laptop is awake. Connecting..."
+                            statusText.text = getString(R.string.status_wake_awake)
                             openSession()
                         }
                     }
@@ -472,9 +472,9 @@ class MainActivity : Activity() {
                             activeWake = null
                             wakeButton.isEnabled = true
                             statusText.text = if (canFallback) {
-                                "Could not reach the laptop wake helper. Sent a LAN wake-up packet. This only works if the laptop is in sleep or hibernate."
+                                getString(R.string.status_wake_timeout_lan)
                             } else {
-                                "Could not reach the laptop. Check that the laptop is on, the wake helper is running, and try again."
+                                getString(R.string.status_wake_timeout)
                             }
                         }
                         if (canFallback) Thread { sendWakeOnLan(mac, wakeAddress) }.start()
@@ -489,10 +489,10 @@ class MainActivity : Activity() {
         // first. If it is here, use the local address. If not, fall back to
         // the saved address (for example a Tailscale address) and connect.
         if (hasSavedLaptop && savedInstanceState == null) {
-            statusText.text = "Looking for laptop on this Wi-Fi..."
+            statusText.text = getString(R.string.status_looking_saved)
             discover(1500, hostIdInput.text.toString()) { hit ->
                 if (hit == null) {
-                    statusText.text = "Not found on this Wi-Fi. Using saved address."
+                    statusText.text = getString(R.string.status_not_found_saved)
                 } else {
                     fillFromDiscovery(hit)
                 }
@@ -543,7 +543,7 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.lanFallbackCheck).isChecked = saved?.lanFallback ?: false
         showLastLink(saved)
         val statusText = findViewById<TextView>(R.id.statusText)
-        statusText.text = "QR code scanned. Connecting..."
+        statusText.text = getString(R.string.status_qr_scanned)
         findViewById<Button>(R.id.connectButton).performClick()
     }
 

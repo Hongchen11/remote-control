@@ -26,7 +26,7 @@ class SessionKeepAliveService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(channelId) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(channelId, "Remote session", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(channelId, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_LOW)
                 )
             }
         }
@@ -37,8 +37,8 @@ class SessionKeepAliveService : Service() {
             Notification.Builder(this)
         }
         val notification = builder
-            .setContentTitle("RemoteControl")
-            .setContentText("Remote session is active")
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.notification_text))
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
             .build()
