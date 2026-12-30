@@ -25,6 +25,8 @@ It is short on purpose. The code and the tests are the source of truth.
 
 ## How to take a task
 
+Maintainers cut a release with the checklist in [RELEASE.md](RELEASE.md).
+
 1. Comment on the issue, so two people do not do the same work.
 2. Read [CONTRIBUTING.md](../CONTRIBUTING.md).
 3. Open one pull request per topic, and say what you ran.
