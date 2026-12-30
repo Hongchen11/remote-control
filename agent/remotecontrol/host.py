@@ -47,6 +47,7 @@ from .inputs import (
     decode_input,
 )
 from .protocol import (
+    CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
@@ -74,6 +75,9 @@ from .protocol import (
     T_MONITORS_RESULT,
     T_ROTATE_CODE,
     T_ROTATE_CODE_RESULT,
+    T_STATS,
+    STATS_BITRATE_MAX,
+    STATS_BITRATE_MIN,
     WAKE_HELPER_PORT,
     Packet,
     ProtocolError,
@@ -94,12 +98,13 @@ from .protocol import (
     unpack_idle,
     unpack_power,
     unpack_private,
+    unpack_stats,
 )
 from .relay import encode_control, parse_control
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = CAP_REJECT_REASON
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
 HOST_CODECS = (CODEC_H264,)
 
 
@@ -232,6 +237,8 @@ class Host:
         self._bitrate = self.cfg.bitrate
         self._quality_fps = self.cfg.fps
         self._pending_quality: Optional[tuple] = None
+        # Phone rate request from T_STATS, applied by the video thread.
+        self._pending_bitrate: Optional[int] = None
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
@@ -285,6 +292,8 @@ class Host:
         self.clipboard_sets = 0
         self.clipboard_gets = 0
         self.keyframes_sent = 0
+        self.feedback_packets = 0
+        self.client_feedback: Optional[dict] = None
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
             "right_up": 0, "middle_down": 0, "middle_up": 0,
@@ -555,7 +564,11 @@ class Host:
             self._deduper = InputDeduper()
             self._idle = False
             self.session_caps = session_caps
+            self._pending_bitrate = None
             self.path = "relay" if self._is_relay_addr(addr) else "direct"
+        with self.stats_lock:
+            self.feedback_packets = 0
+            self.client_feedback = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         # A new session starts with the screen and sound restored.
@@ -711,6 +724,8 @@ class Host:
                 qfps, qbitrate = struct.unpack_from("<HI", payload, 0)
                 if 5 <= qfps <= 120 and 200_000 <= qbitrate <= 20_000_000:
                     self._pending_quality = (qfps, qbitrate)
+        elif t == T_STATS:
+            self._on_feedback(payload)
         elif t == T_CLIPBOARD_SET:
             if payload:
                 text = truncate_utf8(payload.decode("utf-8", "replace"))
@@ -738,6 +753,29 @@ class Host:
                 # and answers with the new list.
                 self._pending_monitor = payload[0]
         # Unknown types are ignored.
+
+    def _on_feedback(self, payload: bytes) -> None:
+        """T_STATS from the phone: keep the counters and queue its bitrate request."""
+        try:
+            fr, lost, jitter_us, decode_us, rtt_us, want = unpack_stats(payload)
+        except ProtocolError:
+            return
+        if want > 0:
+            want = max(STATS_BITRATE_MIN, min(STATS_BITRATE_MAX, want))
+        with self.stats_lock:
+            self.feedback_packets += 1
+            self.client_feedback = {
+                "frames_received": fr,
+                "frames_lost": lost,
+                "jitter_ms": jitter_us / 1000.0,
+                "decode_ms": decode_us / 1000.0,
+                "rtt_ms": rtt_us / 1000.0,
+                "requested_bitrate": want,
+            }
+        if want > 0 and abs(want - self._bitrate) * 10 >= self._bitrate:
+            # Follow the phone's request only when it differs by 10 % or more,
+            # so the encoder is not rebuilt on every feedback packet.
+            self._pending_bitrate = want
 
     # -- input injection ---------------------------------------------------
     def _input_loop(self) -> None:
@@ -976,6 +1014,11 @@ class Host:
             if self._pending_quality is not None:
                 self._apply_quality(*self._pending_quality)
                 self._pending_quality = None
+            if self._pending_bitrate is not None:
+                target = self._pending_bitrate
+                self._pending_bitrate = None
+                if target != self._bitrate:
+                    self._apply_quality(self._quality_fps, target)
             pending_monitor = self._pending_monitor
             if pending_monitor is not None:
                 # Clear first so a pick made during the switch is not lost.
@@ -1121,6 +1164,14 @@ class Host:
                 "encoder": self.encoder.name,
                 "quality_fps": self._quality_fps,
                 "target_bitrate": self._bitrate,
+                "feedback_packets": self.feedback_packets,
+                "client_requested_bitrate": (
+                    self.client_feedback["requested_bitrate"]
+                    if self.client_feedback else 0
+                ),
+                "client_feedback": (
+                    dict(self.client_feedback) if self.client_feedback else None
+                ),
                 "client_idle": self._idle,
                 "private": self.private_mode.active,
                 "path": self.path,

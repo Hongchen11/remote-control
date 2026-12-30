@@ -158,6 +158,20 @@ class RemoteSession(
     private val adaptLock = Any()
     private var adaptReceived = 0
     private var adaptLost = 0
+    // Link feedback (T_STATS): counters for the 250 ms window, sent by the
+    // input thread when the host advertised CAP_FEEDBACK.
+    @Volatile
+    private var requestedBitrate = 0
+    private var fbLastSentNs = 0L
+    @Volatile
+    private var fbFrames = 0
+    @Volatile
+    private var fbLost = 0
+    private var fbJitterUsSum = 0L
+    private var fbJitterN = 0
+    private var fbDecodeUsSum = 0L
+    private var fbDecodeN = 0
+    private var lastE2eUs = -1L
     // Private mode (#51): set by the phone, echoed by the host (a stop from the
     // laptop also updates this).
     @Volatile
@@ -285,6 +299,7 @@ class RemoteSession(
      *  background input thread (Android blocks socket sends on the main
      *  thread). */
     fun sendQuality(fps: Int, bitrate: Int) {
+        requestedBitrate = bitrate
         val p = ByteArray(6)
         putU16(p, 0, fps)
         putU32(p, 2, bitrate)
@@ -592,12 +607,14 @@ class RemoteSession(
         if (lastFrameId >= 0 && frame.frameId > lastFrameId + 1) {
             val dropped = frame.frameId - lastFrameId - 1
             framesDropped += dropped
+            fbLost += dropped
             synchronized(adaptLock) { adaptLost += dropped }
             if (!frame.keyframe) requestKeyframe()
         } else if (lastFrameId >= 0 && frame.frameId <= lastFrameId) {
             return
         }
         lastFrameId = frame.frameId
+        fbFrames += 1
         synchronized(adaptLock) { adaptReceived += 1 }
         if (frame.keyframe) keyframesReceived += 1
 
@@ -612,6 +629,8 @@ class RemoteSession(
         }
         val t1 = System.nanoTime()
         synchronized(decodeMs) { addCapped(decodeMs, (t1 - t0) / 1e6) }
+        fbDecodeUsSum += (t1 - t0) / 1000
+        fbDecodeN += 1
         if (!rendered) {
             // Hardware decoders often emit a frame one submit late. Do not ask
             // for a keyframe on every empty drain: only when the decoder has
@@ -629,6 +648,13 @@ class RemoteSession(
             // host clock stamp, so subtract the offset to get client time.
             val e2e = (t1 - hostNsToClientNs(frame.captureNs, clockOffsetNs)) / 1e6
             synchronized(e2eMs) { addCapped(e2eMs, e2e) }
+            // Jitter: how much the end-to-end time changes per frame.
+            val e2eUs = (e2e * 1000).toLong()
+            if (lastE2eUs >= 0) {
+                fbJitterUsSum += kotlin.math.abs(e2eUs - lastE2eUs)
+                fbJitterN += 1
+            }
+            lastE2eUs = e2eUs
         }
         maybeSendStats(t1)
     }
@@ -735,6 +761,7 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            maybeSendFeedback(System.nanoTime())
             val clipSet = pendingClipboardSet
             if (clipSet != null) {
                 pendingClipboardSet = null
@@ -812,6 +839,30 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+
+    /** Send T_STATS once per 250 ms when the host advertised CAP_FEEDBACK. */
+    private fun maybeSendFeedback(now: Long) {
+        val c = caps ?: return
+        if ((c.flags and CAP_FEEDBACK) == 0) return
+        if (now - fbLastSentNs < 250_000_000L) return
+        fbLastSentNs = now
+        val jitterUs = if (fbJitterN > 0) (fbJitterUsSum / fbJitterN).toInt() else 0
+        val decodeUs = if (fbDecodeN > 0) (fbDecodeUsSum / fbDecodeN).toInt() else 0
+        val rttUs = if (pingMs.isNaN()) 0 else (pingMs * 1000.0).toInt()
+        val payload = packStats(fbFrames, fbLost, jitterUs, decodeUs, rttUs, requestedBitrate)
+        // Reset the window. A sample that lands between the read and the
+        // reset is dropped; that is fine for link feedback.
+        fbFrames = 0
+        fbLost = 0
+        fbJitterUsSum = 0
+        fbJitterN = 0
+        fbDecodeUsSum = 0
+        fbDecodeN = 0
+        try {
+            sendRaw(c2h.seal(T_STATS, payload))
+        } catch (_: Exception) {
         }
     }
 

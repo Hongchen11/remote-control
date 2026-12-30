@@ -267,6 +267,36 @@ def parse_reject_reason(datagram: bytes):
         return None
     return datagram[HEADER_SIZE]
 
+
+# Feedback packet (T_STATS): phone -> host every 250 ms while connected.
+# frames_received u32, frames_lost u32, jitter_us u32, decode_us u32,
+# rtt_us u32, requested_bitrate u32. A requested_bitrate of 0 means no request.
+STATS_FMT = "<IIIIII"
+STATS_SIZE = struct.calcsize(STATS_FMT)
+STATS_BITRATE_MIN = 200_000
+STATS_BITRATE_MAX = 20_000_000
+
+
+def pack_stats(frames_received: int, frames_lost: int, jitter_us: int,
+               decode_us: int, rtt_us: int, requested_bitrate: int) -> bytes:
+    """T_STATS payload: window counters and the bitrate the phone asks for."""
+    return struct.pack(
+        STATS_FMT,
+        max(0, int(frames_received)),
+        max(0, int(frames_lost)),
+        max(0, int(jitter_us)),
+        max(0, int(decode_us)),
+        max(0, int(rtt_us)),
+        max(0, int(requested_bitrate)),
+    )
+
+
+def unpack_stats(payload: bytes):
+    """Return the six T_STATS fields. Raises ProtocolError if the payload is short."""
+    if len(payload) < STATS_SIZE:
+        raise ProtocolError("short stats packet")
+    return struct.unpack_from(STATS_FMT, payload, 0)
+
 PING_FMT = "<QQ"  # client send time ns, echo
 
 # Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text

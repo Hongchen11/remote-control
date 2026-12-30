@@ -26,6 +26,7 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
+    CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CODEC_H264,
     DEFAULT_MTU,
@@ -59,6 +60,7 @@ from .protocol import (
     negotiate_caps,
     pack_hello,
     pack_idle,
+    pack_stats,
     parse_reject_reason,
     unpack_hello_ack,
     pack_power,
@@ -72,7 +74,7 @@ from .relay import encode_control, parse_control
 from .stats import SessionStats
 
 # Capabilities the reference phone advertises in HELLO.
-CLIENT_CAPS_FLAGS = CAP_REJECT_REASON
+CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
 CLIENT_CODECS = (CODEC_H264,)
 
 INPUT_RESEND_MS = 30.0
@@ -168,6 +170,18 @@ class PhoneClient:
         self.cursor_updates = 0
         self.clipboard_replies: List[tuple] = []
         self.last_pong_rtt_ms = 0.0
+        # Feedback to the host (T_STATS) once per feedback_period_s.
+        self.feedback_period_s = 0.25
+        self.feedback_sent = 0
+        self.requested_bitrate = 0
+        self._fb_last_ns = 0
+        self._fb_frames = 0
+        self._fb_lost = 0
+        self._fb_jitter_us_sum = 0
+        self._fb_jitter_n = 0
+        self._fb_decode_us_sum = 0
+        self._fb_decode_n = 0
+        self._last_net_us = None
         self.latest_frame = None
         self.rotated_code = None
         # Power action replies (#50): [(action, status), ...].
@@ -338,6 +352,7 @@ class PhoneClient:
 
     def set_quality(self, fps: int, bitrate: int) -> None:
         """Ask the host for a new video fps and bitrate (bits/s)."""
+        self.requested_bitrate = int(bitrate)
         if self.adaptive is not None:
             for i, step in enumerate(QUALITY_STEPS):
                 if step == (fps, bitrate):
@@ -395,12 +410,20 @@ class PhoneClient:
             lost = frame.frame_id - self._last_frame_id - 1
             self.stats.frames_dropped += lost
             self._adapt_lost += lost
+            self._fb_lost += lost
             if not frame.keyframe:
                 self._request_keyframe()
         elif self._last_frame_id >= 0 and frame.frame_id <= self._last_frame_id:
             return
         self._last_frame_id = frame.frame_id
         self._adapt_received += 1
+        self._fb_frames += 1
+        # Jitter: how much the capture-to-receive time changes per frame.
+        net_us = max(0, recv_ns - frame.capture_ns) // 1000
+        if self._last_net_us is not None:
+            self._fb_jitter_us_sum += abs(net_us - self._last_net_us)
+            self._fb_jitter_n += 1
+        self._last_net_us = net_us
         self.stats.net_ms.add((recv_ns - frame.capture_ns) / 1e6)
         self.stats.host_encode_ms.add((frame.encode_ns - frame.capture_ns) / 1e6)
         if frame.keyframe:
@@ -419,6 +442,8 @@ class PhoneClient:
             return
         t1 = time.monotonic_ns()
         self.stats.decode_ms.add((t1 - t0) / 1e6)
+        self._fb_decode_us_sum += (t1 - t0) // 1000
+        self._fb_decode_n += 1
         if not images:
             # Needs a keyframe (e.g. joined mid-stream).
             if not frame.keyframe:
@@ -498,6 +523,7 @@ class PhoneClient:
         self._pump_input()
         self._maybe_send_idle()
         self._maybe_adapt()
+        self._maybe_send_feedback()
 
     def _maybe_send_idle(self) -> None:
         if self.idle_after_s <= 0 or self.idle or not self.connected:
@@ -518,6 +544,38 @@ class PhoneClient:
         self._adapt_lost = 0
         if new is not None:
             self.set_quality(*new)
+
+    def _maybe_send_feedback(self) -> None:
+        """Send T_STATS when the host agreed to CAP_FEEDBACK and a window passed."""
+        if not self.connected or self.host_addr is None:
+            return
+        if self.caps is None or not (self.caps[0] & CAP_FEEDBACK):
+            return
+        now = time.monotonic_ns()
+        if self._fb_last_ns and now - self._fb_last_ns < int(self.feedback_period_s * 1e9):
+            return
+        self._fb_last_ns = now
+        self.send_feedback()
+
+    def send_feedback(self) -> None:
+        """Send one T_STATS packet with the counters of the current window."""
+        if self.host_addr is None:
+            return
+        jitter_us = self._fb_jitter_us_sum // self._fb_jitter_n if self._fb_jitter_n else 0
+        decode_us = self._fb_decode_us_sum // self._fb_decode_n if self._fb_decode_n else 0
+        rtt_us = int(self.last_pong_rtt_ms * 1000)
+        payload = pack_stats(
+            self._fb_frames, self._fb_lost, jitter_us, decode_us,
+            rtt_us, self.requested_bitrate,
+        )
+        self.sock.sendto(self.c2h.seal(T_STATS, payload), self.host_addr)
+        self.feedback_sent += 1
+        self._fb_frames = 0
+        self._fb_lost = 0
+        self._fb_jitter_us_sum = 0
+        self._fb_jitter_n = 0
+        self._fb_decode_us_sum = 0
+        self._fb_decode_n = 0
 
     def run(
         self,
