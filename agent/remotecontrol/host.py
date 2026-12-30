@@ -47,8 +47,10 @@ from .inputs import (
     decode_input,
 )
 from .protocol import (
+    CAP_REJECT_REASON,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
+    CODEC_H264,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -79,9 +81,14 @@ from .protocol import (
     fragment_frame,
     pack_clipboard_data,
     pack_header,
+    pack_hello_ack,
     pack_power_result,
     pack_monitors_result,
     pack_private,
+    pack_reject_reason,
+    parse_hello,
+    negotiate_caps,
+    REJECT_BAD_CODE,
     truncate_utf8,
     unpack_header,
     unpack_idle,
@@ -90,8 +97,10 @@ from .protocol import (
 )
 from .relay import encode_control, parse_control
 
-# HELLO_ACK payload: width, height, fps, reserved
-HELLO_ACK_FMT = "<HHHB"
+# Capabilities the host supports. HELLO_ACK carries the ones both sides
+# share, so an old phone (no capability block) gets the short 7-byte ack.
+HOST_CAPS_FLAGS = CAP_REJECT_REASON
+HOST_CODECS = (CODEC_H264,)
 
 
 @dataclass
@@ -202,6 +211,8 @@ class Host:
         # the 128-bit token, not by this.
         self._hello_failures: dict = {}
         self._hello_blocked_until: dict = {}
+        # Negotiated capabilities of the current session, None for an old phone.
+        self.session_caps = None
 
         # Dual-stack UDP socket: IPv4 and IPv6. net.py turns off the Windows
         # WSAECONNRESET report for ICMP port-unreachable from a dead client.
@@ -513,7 +524,7 @@ class Host:
             # Duplicate HELLO: the previous ACK may have been lost. Resend it.
             self._send_control(
                 T_HELLO_ACK,
-                struct.pack(HELLO_ACK_FMT, self.width, self.height, self.cfg.fps, 0),
+                pack_hello_ack(self.width, self.height, self.cfg.fps, self.session_caps),
             )
             return
         now = time.monotonic()
@@ -522,16 +533,18 @@ class Host:
             return
         try:
             cand = SecureChannel(self.master, pkt.session, DIR_C2H)
-            _, _ = cand.open(data)
+            _, hello_plain = cand.open(data)
         except Exception:
             self._note_hello_failure(ip, now)
-            # Plaintext header so the phone can stop retrying a bad code
-            # without the host revealing anything about the real code. It is
-            # not encrypted because the phone's key is wrong.
+            # Plaintext header + reason byte so the phone can stop retrying a
+            # bad code without the host revealing anything about the real code.
+            # It is not encrypted because the phone's key is wrong.
             reject = Packet(type=T_HELLO_REJECT, session=pkt.session, seq=0)
-            self._send_to(addr, pack_header(reject))
+            self._send_to(addr, pack_header(reject) + pack_reject_reason(REJECT_BAD_CODE))
             return
         self._hello_failures.pop(ip, None)
+        client_caps = parse_hello(hello_plain)[1]
+        session_caps = negotiate_caps(client_caps, HOST_CAPS_FLAGS, HOST_CODECS)
         with self._state_lock:
             self.session = pkt.session
             self.c2h = cand
@@ -541,6 +554,7 @@ class Host:
             self._last_client_packet = self._connected_at
             self._deduper = InputDeduper()
             self._idle = False
+            self.session_caps = session_caps
             self.path = "relay" if self._is_relay_addr(addr) else "direct"
         with self._keyframe_lock:
             self._keyframe_wanted = True
@@ -552,7 +566,7 @@ class Host:
             print(f"[host] path: {self.path}", flush=True)
         self._send_control(
             T_HELLO_ACK,
-            struct.pack(HELLO_ACK_FMT, self.width, self.height, self.cfg.fps, 0),
+            pack_hello_ack(self.width, self.height, self.cfg.fps, session_caps),
         )
 
     def _note_hello_failure(self, ip: str, now: float) -> None:

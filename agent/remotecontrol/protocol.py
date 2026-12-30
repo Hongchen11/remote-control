@@ -167,8 +167,105 @@ FRAME_FLAG_KEY = 0x01
 # Default UDP payload budget. Below typical 1500 byte MTU to avoid IP fragments.
 DEFAULT_MTU = 1200
 
-# HELLO payload: host_id (8 bytes)
-HELLO_FMT = "<8s"
+# Capabilities (HELLO / HELLO_ACK). The v1 handshake payload is one version
+# byte (b"\x01"). A sender may append a capability block after it. HELLO_ACK
+# keeps its 7-byte screen block and may append the capabilities both sides
+# share. An old peer sends or reads the short form and gets no capabilities.
+CAPS_VERSION = 1
+CAPS_HEAD_FMT = "<BIB"  # caps_version, flags u32, codec_count u8
+CAPS_HEAD_SIZE = struct.calcsize(CAPS_HEAD_FMT)
+CAPS_MAX_CODECS = 8
+
+# Capability flags.
+CAP_FEEDBACK = 0x01
+CAP_REJECT_REASON = 0x02
+CAP_AUDIO = 0x04
+CAP_FILE_TRANSFER = 0x08
+CAP_FEC = 0x10
+
+# Codec ids, in the order of the codec list in the capability block.
+CODEC_H264 = 1
+CODEC_HEVC = 2
+
+# HELLO_REJECT reason byte, sent in plaintext after the 20-byte header.
+REJECT_BAD_CODE = 1
+REJECT_BUSY = 2
+REJECT_APPROVAL = 3
+REJECT_OLD_VERSION = 4
+
+
+def pack_caps(flags: int, codecs=(CODEC_H264,)) -> bytes:
+    """Capability block: <u8 version, u32 flags, u8 codec count, codecs>."""
+    codecs = tuple(codecs)[:CAPS_MAX_CODECS]
+    out = bytearray(
+        struct.pack(CAPS_HEAD_FMT, CAPS_VERSION, flags & 0xFFFFFFFF, len(codecs))
+    )
+    out += bytes(codecs)
+    return bytes(out)
+
+
+def unpack_caps(data: bytes):
+    """Return (flags, codecs) from a capability block, or None when malformed."""
+    if len(data) < CAPS_HEAD_SIZE:
+        return None
+    version, flags, count = struct.unpack_from(CAPS_HEAD_FMT, data, 0)
+    if version != CAPS_VERSION or count > CAPS_MAX_CODECS:
+        return None
+    if len(data) < CAPS_HEAD_SIZE + count:
+        return None
+    return flags, tuple(data[CAPS_HEAD_SIZE:CAPS_HEAD_SIZE + count])
+
+
+def pack_hello(flags: int = CAP_FEEDBACK | CAP_REJECT_REASON,
+               codecs=(CODEC_H264,)) -> bytes:
+    """HELLO payload: protocol version byte + capability block."""
+    return bytes([PROTO_VERSION]) + pack_caps(flags, codecs)
+
+
+def parse_hello(payload: bytes):
+    """Return (version, caps) for a HELLO payload. caps is None for an old phone."""
+    if not payload:
+        return 0, None
+    return payload[0], unpack_caps(payload[1:])
+
+
+def negotiate_caps(client_caps, host_flags: int, host_codecs):
+    """Capabilities both sides support, or None when the phone sent none."""
+    if client_caps is None:
+        return None
+    flags, codecs = client_caps
+    return flags & host_flags, tuple(c for c in codecs if c in host_codecs)
+
+
+def pack_hello_ack(width: int, height: int, fps: int, caps=None) -> bytes:
+    """HELLO_ACK payload: screen block + optional chosen capabilities."""
+    out = struct.pack("<HHHB", width, height, fps, 0)
+    if caps is not None:
+        out += pack_caps(caps[0], caps[1])
+    return out
+
+
+def unpack_hello_ack(payload: bytes):
+    """Return (width, height, fps, caps). caps is None for an old host."""
+    if len(payload) < 7:
+        raise ProtocolError("short hello ack")
+    width, height, fps, _reserved = struct.unpack_from("<HHHB", payload, 0)
+    caps = unpack_caps(payload[7:]) if len(payload) > 7 else None
+    return width, height, fps, caps
+
+
+def pack_reject_reason(reason: int) -> bytes:
+    """HELLO_REJECT payload: one reason byte, after the plaintext header."""
+    if reason not in (REJECT_BAD_CODE, REJECT_BUSY, REJECT_APPROVAL, REJECT_OLD_VERSION):
+        raise ValueError(f"unknown reject reason {reason}")
+    return bytes([reason])
+
+
+def parse_reject_reason(datagram: bytes):
+    """Reason byte from a plaintext HELLO_REJECT datagram, or None."""
+    if len(datagram) <= HEADER_SIZE:
+        return None
+    return datagram[HEADER_SIZE]
 
 PING_FMT = "<QQ"  # client send time ns, echo
 

@@ -13,6 +13,10 @@ import kotlin.math.max
 /** Input resend delay: at least 30 ms, and at least one ping RTT when known (#48). */
 const val INPUT_RESEND_MIN_NS = 30_000_000L
 
+/** Capabilities the app advertises in HELLO. */
+const val CLIENT_CAPS_FLAGS = CAP_REJECT_REASON
+val CLIENT_CODECS = listOf(CODEC_H264)
+
 fun inputResendNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
     return max(INPUT_RESEND_MIN_NS, (pingMs * 1_000_000.0).toLong())
@@ -67,6 +71,14 @@ class RemoteSession(
     /** "direct" or "relay" once connected; shown in the stats overlay. */
     @Volatile
     var path = ""
+        private set
+    /** Capabilities agreed with the host in HELLO_ACK; null with an old host. */
+    @Volatile
+    var caps: Caps? = null
+        private set
+    /** HELLO_REJECT reason byte; null with an old host or no answer yet. */
+    @Volatile
+    var rejectReason: Int? = null
         private set
     private val hostId = hexToBytes(hostIdHex)
     private val sessionId: Int = java.security.SecureRandom().nextInt().let { if (it == 0) 1 else it }
@@ -368,13 +380,16 @@ class RemoteSession(
             try {
                 val plainHeader = unpackHeader(buf, pkt.offset)
                 if (plainHeader.session == sessionId && plainHeader.type == T_HELLO_REJECT) {
+                    rejectReason = parseRejectReason(buf, pkt.offset, pkt.length)
                     return Handshake.REJECTED
                 }
                 val (header, payload) = h2c.open(buf, pkt.offset, pkt.length)
                 if (header.type == T_HELLO_ACK && payload.size >= 7) {
-                    screenWidth = u16(payload, 0)
-                    screenHeight = u16(payload, 2)
-                    screenFps = u16(payload, 4)
+                    val ack = unpackHelloAck(payload)
+                    screenWidth = ack.width
+                    screenHeight = ack.height
+                    screenFps = ack.fps
+                    caps = ack.caps
                     handshakeMs = (System.nanoTime() - startNs) / 1e6
                     return if (screenWidth > 0 && screenHeight > 0) Handshake.OK else Handshake.TIMEOUT
                 }
@@ -388,7 +403,7 @@ class RemoteSession(
     private fun handshake(): Handshake {
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
-        val hello = c2h.seal(T_HELLO, byteArrayOf(1))
+        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, CLIENT_CODECS))
         if (useRelay) {
             // Direct path first; the relay is the fallback when no HELLO_ACK
             // arrives within the direct timeout (1.5 s).
