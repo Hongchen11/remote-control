@@ -133,14 +133,18 @@ offset size field
   datagrams to each video frame with more than one fragment: the last
   fragment again (new seq, so it is not a replay) and one `VIDEO_FEC` parity
   datagram (XOR of all chunks padded to the longest chunk, plus the frame
-  data length). The phone rebuilds any one lost fragment from them. Without
-  the flag the stream is unchanged (the Android app today). Video has no
-  NACK; a frame that cannot be rebuilt is still recovered with a keyframe
-  request.
+  data length). The phone rebuilds any one lost fragment from them. The
+  Python phone and the Android app send this flag; an old phone without it
+  gets the old stream. Video has no NACK; a frame that cannot be rebuilt is
+  still recovered with a keyframe request. `VIDEO_FEC` and the plaintext
+  `HELLO_REJECT` header share the id `0x17`: a `VIDEO_FEC` datagram is
+  always encrypted and only arrives after `HELLO_ACK`.
 - Codec choice: the host offers H.265 when the phone lists it and the host
   encoder setting can do HEVC (HEVC names, or `auto`). If no HEVC encoder
   opens, the host falls back to H.264 and drops H.265 from the session set.
-  HEVC keyframes are IDR or CRA slices (NAL types 19, 20, 21).
+  HEVC keyframes are IDR or CRA slices (NAL types 19, 20, 21). The Android
+  app lists H.265 only when the phone has an HEVC decoder, and uses H.264
+  when the `HELLO_ACK` set has no H.265.
 
 `HELLO_REJECT` is the plaintext 20-byte header followed by one reason byte:
 `1` bad code, `2` busy, `3` waiting for approval on the laptop, `4` old

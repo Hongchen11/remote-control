@@ -13,9 +13,8 @@ import kotlin.math.max
 /** Input resend delay: at least 30 ms, and at least one ping RTT when known (#48). */
 const val INPUT_RESEND_MIN_NS = 30_000_000L
 
-/** Capabilities the app advertises in HELLO. */
-const val CLIENT_CAPS_FLAGS = CAP_REJECT_REASON
-val CLIENT_CODECS = listOf(CODEC_H264)
+/** Capabilities the app advertises in HELLO: feedback, reject reason and FEC. */
+const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_FEC
 
 fun inputResendNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
@@ -76,6 +75,11 @@ class RemoteSession(
     @Volatile
     var caps: Caps? = null
         private set
+    /** Video codec picked from HELLO_ACK: HEVC when both sides list it, else H.264. */
+    @Volatile
+    var videoCodec: Int = CODEC_H264
+        private set
+    private val hevcSupported: Boolean by lazy { decoderSupportsHevc() }
     /** HELLO_REJECT reason byte; null with an old host or no answer yet. */
     @Volatile
     var rejectReason: Int? = null
@@ -405,6 +409,7 @@ class RemoteSession(
                     screenHeight = ack.height
                     screenFps = ack.fps
                     caps = ack.caps
+                    videoCodec = pickCodec(ack.caps)
                     handshakeMs = (System.nanoTime() - startNs) / 1e6
                     return if (screenWidth > 0 && screenHeight > 0) Handshake.OK else Handshake.TIMEOUT
                 }
@@ -418,7 +423,7 @@ class RemoteSession(
     private fun handshake(): Handshake {
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
-        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, CLIENT_CODECS))
+        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, clientCodecs(hevcSupported)))
         if (useRelay) {
             // Direct path first; the relay is the fallback when no HELLO_ACK
             // arrives within the direct timeout (1.5 s).
@@ -467,7 +472,7 @@ class RemoteSession(
                     return
                 }
             }
-            decoder = H264Decoder(surface, screenWidth, screenHeight)
+            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec)
             lastVideoNs = System.nanoTime()
             lastInputNs = System.nanoTime()
             idle = false
@@ -527,7 +532,7 @@ class RemoteSession(
             return
         }
         when (pkt.type) {
-            T_VIDEO -> {
+            T_VIDEO, T_VIDEO_FEC -> {
                 lastVideoNs = System.nanoTime()
                 val frame = try {
                     reassembler.add(pkt, payload)
@@ -666,7 +671,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = try {
-            H264Decoder(surface, screenWidth, screenHeight)
+            H264Decoder(surface, screenWidth, screenHeight, videoCodec)
         } catch (_: Exception) {
             null
         }

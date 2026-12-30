@@ -66,6 +66,7 @@ const val T_PING = 0x13
 const val T_PONG = 0x14
 const val T_STATS = 0x15
 const val T_QUALITY = 0x16
+const val T_VIDEO_FEC = 0x17  // host -> phone: video parity fragment (CAP_FEC)
 const val T_HELLO_REJECT = 0x17
 const val T_IDLE = 0x1B
 const val T_PRIVATE = 0x1C
@@ -168,6 +169,14 @@ fun negotiateCaps(client: Caps?, hostFlags: Int, hostCodecs: List<Int>): Caps? {
 }
 
 /** HELLO_ACK payload: screen block + optional chosen capabilities. */
+/** Video codec for a session: HEVC when the host's HELLO_ACK lists it, else H.264. */
+fun pickCodec(caps: Caps?): Int =
+    if (caps != null && caps.codecs.contains(CODEC_HEVC)) CODEC_HEVC else CODEC_H264
+
+/** Codecs the app lists in HELLO: HEVC only when the phone decoder supports it. */
+fun clientCodecs(hevcSupported: Boolean): List<Int> =
+    if (hevcSupported) listOf(CODEC_H264, CODEC_HEVC) else listOf(CODEC_H264)
+
 fun packHelloAck(width: Int, height: Int, fps: Int, caps: Caps? = null): ByteArray {
     val b = ByteArray(7)
     putU16(b, 0, width)
@@ -405,15 +414,20 @@ private class PendingFrame(
     val keyframe: Boolean,
 ) {
     val chunks = HashMap<Int, ByteArray>()
+    var parity: ByteArray? = null
+    var totalLen: Int = -1
 }
 
 /** Mirrors protocol.py FrameReassembler: drops old and incomplete frames. */
 class FrameReassembler(private val maxPending: Int = 32) {
     private val frames = TreeMap<Int, PendingFrame>()
     private var latestDone = -1
+    /** Frames rebuilt from a parity datagram (#135). */
+    var recovered = 0
+        private set
 
     fun add(pkt: Packet, payload: ByteArray): CompletedFrame? {
-        if (pkt.type != T_VIDEO) return null
+        if (pkt.type != T_VIDEO && pkt.type != T_VIDEO_FEC) return null
         if (payload.size < META_SIZE) throw ProtocolException("short video payload")
         if (pkt.fragCount == 0 || pkt.fragIndex >= pkt.fragCount) {
             throw ProtocolException("bad fragment index")
@@ -433,8 +447,35 @@ class FrameReassembler(private val maxPending: Int = 32) {
         }
         if (pending.fragCount != pkt.fragCount) throw ProtocolException("fragment count mismatch")
 
-        pending.chunks[pkt.fragIndex] = payload.copyOfRange(META_SIZE, payload.size)
-        if (pending.chunks.size < pending.fragCount) return null
+        if (pkt.type == T_VIDEO_FEC) {
+            if (payload.size - META_SIZE < 4) throw ProtocolException("short parity payload")
+            pending.totalLen = u32(payload, META_SIZE)
+            pending.parity = payload.copyOfRange(META_SIZE + 4, payload.size)
+        } else {
+            pending.chunks[pkt.fragIndex] = payload.copyOfRange(META_SIZE, payload.size)
+        }
+        if (pending.chunks.size < pending.fragCount) {
+            val parity = pending.parity ?: return null
+            if (pending.totalLen < 0) return null
+            var missing = -1
+            for (i in 0 until pending.fragCount) {
+                if (!pending.chunks.containsKey(i)) {
+                    if (missing >= 0) return null  // more than one lost: parity cannot help
+                    missing = i
+                }
+            }
+            if (missing < 0) return null
+            // Rebuild the one lost chunk: parity XOR all other chunks.
+            val acc = parity.copyOf()
+            for (c in pending.chunks.values) {
+                for (i in c.indices) acc[i] = (acc[i].toInt() xor c[i].toInt()).toByte()
+            }
+            val known = pending.chunks.values.sumOf { it.size }
+            val want = pending.totalLen - known
+            if (want < 0 || want > parity.size) return null
+            pending.chunks[missing] = acc.copyOfRange(0, want)
+            recovered += 1
+        }
 
         val out = ByteArray(0)
         val builder = java.io.ByteArrayOutputStream()
