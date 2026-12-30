@@ -205,6 +205,7 @@ rig below.
 | Clipboard text on a real phone | Debug APK on the Xiaomi phone (Android 12, MIUI 14) on the same Wi-Fi LAN. Test host on UDP 47850 with an explicit code. Phone sent 1 Paste and 3 Get clip. | **Pass, 2026-12-28.** Host log showed `clipboard_sets` 1 and `clipboard_gets` 3, with no clipboard errors. The phone got the laptop clipboard text, and the laptop got the phone clipboard text. |
 | QR scan clears old optional fields on a real phone | Debug APK from commit `ca28967` on the POCO M2 Pro (Android 12, MIUI 14). Case 1: Tailscale, relay, room and the checked LAN fallback box were typed on the phone, then a QR with a new host id was shown on the laptop screen and scanned in the app. Case 2: values were saved for that laptop, the form was then changed to other unsaved values, and the same QR was scanned again. The test only scanned the QR and did not connect. | **Pass, 2026-12-29.** Case 1: after the scan Tailscale, relay and room were empty, the LAN fallback box was not checked, the host id changed to the new one, and the name field was cleared. Case 2: after the scan the saved Tailscale, relay, room and checked LAN fallback came back in place of the unsaved form values. |
 
+| HEVC video and FEC recovery on a real phone | Debug APK (0.8.0, `assembleDebug` with the new host/phone run logs) on the OnePlus CPH2401 (Android 14) on the same Wi-Fi as the Windows 11 laptop. The host ran on a test port behind a small UDP proxy that dropped one video fragment. | **Pass, 2026-12-30.** Host log: `client HELLO caps: flags=0x13 codecs=h264,hevc`, then `session codec: hevc (libx265), FEC on` and `client connected`. Phone log: `codec=hevc capsFlags=0x13` (0x13 = feedback, reject reason and FEC) and `first frame rendered decoder=video/hevc size=1920x1080 key=true`. The phone screenshot showed the laptop screen in the session, with the stats overlay (1920x1080@60, direct path). In a live session the proxy dropped one fragment (`frame=4108 frag=1/37`); the phone log said `FEC rebuilt a lost fragment for frame 4108 (total 1)` and video kept playing. |
 
 ### Bugs the emulator test found (both fixed)
 
@@ -234,7 +235,7 @@ rig below.
 
 
 
-1. **Real Android phone**: covered on test devices (Android 14 and Android 12 / MIUI 14, Wi-Fi). Still open: two-finger scroll, the sleep magic packet check (see the wake checklist above), and other vendors' decoders are unknown. The QR scan screen and the clipboard Paste / Get clip buttons ran on a real phone (see the rigs table above).
+1. **Real Android phone**: covered on test devices (OnePlus CPH2401 Android 14 and Android 12 / MIUI 14, Wi-Fi). HEVC playback and one lost fragment rebuilt by FEC ran on the OnePlus phone (see the rigs table above). Still open: two-finger scroll, the sleep magic packet check (see the wake checklist above), and other vendors' decoders are unknown. The QR scan screen and the clipboard Paste / Get clip buttons ran on a real phone (see the rigs table above).
 
 2. **Windows agent**: DXGI capture (`DxgiCapture` via dxcam) ran on Windows
 

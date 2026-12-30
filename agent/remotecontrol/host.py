@@ -137,6 +137,14 @@ def host_codecs_for(encoder: str):
     return (CODEC_H264,)
 
 
+CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
+
+
+def codec_names(codecs) -> str:
+    """Codec list for logs, for example "h264,hevc"."""
+    return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
+
+
 def _contains_hevc_keyframe(data: bytes) -> bool:
     """True when an Annex B HEVC stream has an IDR or CRA slice (types 19-21)."""
     n = len(data)
@@ -608,6 +616,13 @@ class Host:
             return
         self._hello_failures.pop(ip, None)
         client_caps = parse_hello(hello_plain)[1]
+        if self.cfg.verbose:
+            c_flags, c_codecs = client_caps if client_caps is not None else (0, ())
+            print(
+                f"[host] client HELLO caps: flags={c_flags:#x} "
+                f"codecs={codec_names(c_codecs)}",
+                flush=True,
+            )
         session_caps = negotiate_caps(
             client_caps, HOST_CAPS_FLAGS, host_codecs_for(self.cfg.encoder)
         )
@@ -619,6 +634,14 @@ class Host:
                 session_caps = (flags, kept)
         elif getattr(self.encoder, "video_codec", "h264") == "hevc":
             self._switch_codec("h264")
+        if self.cfg.verbose:
+            picked = pick_codec(session_caps)
+            fec_on = bool(session_caps is not None and session_caps[0] & CAP_FEC)
+            print(
+                f"[host] session codec: {CODEC_NAMES.get(picked, str(picked))} "
+                f"({self.encoder.name}), FEC {'on' if fec_on else 'off'}",
+                flush=True,
+            )
         with self._state_lock:
             self.session = pkt.session
             self.c2h = cand
