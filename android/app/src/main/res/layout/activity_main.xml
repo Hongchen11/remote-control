@@ -12,7 +12,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Connect to your laptop"
+            android:text="@string/welcome_title"
             android:textSize="24sp"
             android:textStyle="bold" />
 
@@ -20,7 +20,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Start the laptop agent and type its pairing code and host id here once. The app saves the laptop details and fills them in next time. Save more than one laptop and pick it from the Saved laptops list."
+            android:text="@string/welcome_desc"
             android:textSize="14sp" />
 
         <TextView
@@ -28,7 +28,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Not on Wi-Fi. Use the Tailscale address, or join the laptop Wi-Fi."
+            android:text="@string/wifi_note"
             android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -47,128 +47,128 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Saved laptops"
-            android:contentDescription="Saved laptops" />
+            android:text="@string/action_saved_laptops"
+            android:contentDescription="@string/action_saved_laptops" />
 
         <EditText
             android:id="@+id/nameInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:hint="Laptop name (for example Home PC)"
+            android:hint="@string/hint_laptop_name"
             android:inputType="textCapWords"
             android:singleLine="true"
-            android:contentDescription="Laptop name" />
+            android:contentDescription="@string/cd_laptop_name" />
 
         <EditText
             android:id="@+id/hostInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:hint="Laptop address (for example 192.168.1.20)"
+            android:hint="@string/hint_laptop_address"
             android:inputType="textUri"
             android:singleLine="true"
-            android:contentDescription="Laptop address" />
+            android:contentDescription="@string/cd_laptop_address" />
 
         <EditText
             android:id="@+id/portInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="UDP port"
+            android:hint="@string/hint_udp_port"
             android:inputType="number"
             android:singleLine="true"
             android:text="47800"
-            android:contentDescription="Laptop port" />
+            android:contentDescription="@string/cd_laptop_port" />
 
         <EditText
             android:id="@+id/codeInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="Pairing code or token"
+            android:hint="@string/hint_pairing_code"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions|textVisiblePassword"
             android:singleLine="true"
-            android:contentDescription="Pairing code" />
+            android:contentDescription="@string/cd_pairing_code" />
 
         <EditText
             android:id="@+id/hostIdInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="Host id (16 hex characters)"
+            android:hint="@string/hint_host_id"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions"
             android:singleLine="true"
-            android:contentDescription="Host ID" />
+            android:contentDescription="@string/cd_host_id" />
 
         <EditText
             android:id="@+id/tailscaleInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="Tailscale address (optional, for wake outside home)"
+            android:hint="@string/hint_tailscale"
             android:inputType="textUri"
             android:singleLine="true"
-            android:contentDescription="Tailscale address" />
+            android:contentDescription="@string/cd_tailscale" />
 
         <EditText
             android:id="@+id/relayInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="Relay address HOST:PORT (optional, for fallback)"
+            android:hint="@string/hint_relay"
             android:inputType="textUri"
             android:singleLine="true"
-            android:contentDescription="Relay address" />
+            android:contentDescription="@string/cd_relay" />
 
         <EditText
             android:id="@+id/roomInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:hint="Relay room code (optional, with the relay)"
+            android:hint="@string/hint_relay_room"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions"
             android:singleLine="true"
-            android:contentDescription="Relay room" />
+            android:contentDescription="@string/cd_relay_room" />
 
         <Button
             android:id="@+id/findButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Find laptop on this Wi-Fi" />
+            android:text="@string/action_find_laptop" />
 
         <Button
             android:id="@+id/wakeButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Wake laptop"
-            android:contentDescription="Wake laptop" />
+            android:text="@string/action_wake_laptop"
+            android:contentDescription="@string/cd_wake_laptop" />
 
         <Button
             android:id="@+id/connectButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Connect"
-            android:contentDescription="Connect to laptop" />
+            android:text="@string/action_connect"
+            android:contentDescription="@string/cd_connect" />
 
         <Button
             android:id="@+id/scanQrButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Scan QR code" />
+            android:text="@string/action_scan_qr" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Wake details (filled from the laptop beacon or the pairing output)"
+            android:text="@string/wake_details_title"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -177,35 +177,35 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="Laptop MAC address (12 hex characters)"
+            android:hint="@string/hint_mac"
             android:importantForAutofill="no"
             android:inputType="textNoSuggestions"
             android:singleLine="true"
-            android:contentDescription="Laptop MAC address" />
+            android:contentDescription="@string/cd_mac" />
 
         <EditText
             android:id="@+id/helperPortInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:hint="Wake helper port"
+            android:hint="@string/hint_helper_port"
             android:inputType="number"
             android:singleLine="true"
             android:text="47822"
-            android:contentDescription="Wake helper port" />
+            android:contentDescription="@string/cd_helper_port" />
 
         <CheckBox
             android:id="@+id/lanFallbackCheck"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Also try a LAN wake-up packet if the helper does not answer"
-            android:contentDescription="Also try a LAN wake-up packet if the helper does not answer" />
+            android:text="@string/lan_fallback_label"
+            android:contentDescription="@string/cd_lan_fallback" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="A LAN wake-up packet only works if the laptop is in sleep or hibernate and the phone is on the same Wi-Fi."
+            android:text="@string/lan_fallback_note"
             android:textSize="12sp" />
 
         <TextView

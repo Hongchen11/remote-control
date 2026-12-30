@@ -13,7 +13,7 @@
             android:id="@+id/surfaceView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Live laptop screen" />
+            android:contentDescription="@string/cd_live_screen" />
     </FrameLayout>
 
     <LinearLayout
@@ -51,13 +51,13 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="Type text"
+            android:hint="@string/hint_type_text"
             android:inputType="text"
             android:singleLine="true"
             android:textColor="#FFFFFF"
             android:textColorHint="#888888"
             android:textSize="14sp"
-            android:contentDescription="Text to send to laptop" />
+            android:contentDescription="@string/cd_text_input" />
 
         <Button
             android:id="@+id/sendTextButton"
@@ -67,9 +67,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Send"
+            android:text="@string/action_send"
             android:textSize="12sp"
-            android:contentDescription="Send typed text to laptop" />
+            android:contentDescription="@string/cd_send" />
 
         <Button
             android:id="@+id/pasteButton"
@@ -79,9 +79,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Paste"
+            android:text="@string/action_paste"
             android:textSize="12sp"
-            android:contentDescription="Paste clipboard text to laptop" />
+            android:contentDescription="@string/cd_paste" />
 
         <Button
             android:id="@+id/getClipboardButton"
@@ -91,9 +91,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Get clip"
+            android:text="@string/action_get_clip"
             android:textSize="12sp"
-            android:contentDescription="Get clipboard text from laptop" />
+            android:contentDescription="@string/cd_get_clip" />
 
         <Button
             android:id="@+id/rotateCodeButton"
@@ -103,9 +103,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Rotate code"
+            android:text="@string/action_rotate_code"
             android:textSize="12sp"
-            android:contentDescription="Rotate pairing code" />
+            android:contentDescription="@string/cd_rotate_code" />
 
         <Button
             android:id="@+id/powerButton"
@@ -115,9 +115,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Power"
+            android:text="@string/action_power"
             android:textSize="12sp"
-            android:contentDescription="Laptop power options" />
+            android:contentDescription="@string/cd_power" />
 
         <Button
             android:id="@+id/shareScreenButton"
@@ -127,9 +127,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Screens"
+            android:text="@string/action_screens"
             android:textSize="12sp"
-            android:contentDescription="Choose which laptop screen to share" />
+            android:contentDescription="@string/cd_screens" />
 
         <Button
             android:id="@+id/escButton"
@@ -139,9 +139,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Esc"
+            android:text="@string/action_esc"
             android:textSize="12sp"
-            android:contentDescription="Escape key" />
+            android:contentDescription="@string/cd_esc" />
 
         <Button
             android:id="@+id/tabButton"
@@ -151,9 +151,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Tab"
+            android:text="@string/action_tab"
             android:textSize="12sp"
-            android:contentDescription="Tab key" />
+            android:contentDescription="@string/cd_tab" />
 
         <Button
             android:id="@+id/privateButton"
@@ -163,8 +163,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Priv:off"
-            android:textSize="12sp" />
+            android:text="@string/key_private_off"
+            android:textSize="12sp"
+            android:contentDescription="@string/cd_private" />
 
         <Button
             android:id="@+id/enterButton"
@@ -174,9 +175,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Enter"
+            android:text="@string/action_enter"
             android:textSize="12sp"
-            android:contentDescription="Enter key" />
+            android:contentDescription="@string/cd_enter" />
 
         <Button
             android:id="@+id/reportButton"
@@ -186,9 +187,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Report"
+            android:text="@string/action_report"
             android:textSize="12sp"
-            android:contentDescription="Report a problem" />
+            android:contentDescription="@string/cd_report" />
 
         <Button
             android:id="@+id/backButton"
@@ -198,9 +199,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-                            android:text="Bksp"
+                            android:text="@string/action_bksp"
                 android:textSize="12sp"
-                            android:contentDescription="Backspace key" />
+                            android:contentDescription="@string/cd_bksp" />
 
         <Button
             android:id="@+id/middleButton"
@@ -210,9 +211,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Mid"
+            android:text="@string/action_mid"
             android:textSize="12sp"
-            android:contentDescription="Middle mouse button" />
+            android:contentDescription="@string/cd_mid" />
 
         <Button
             android:id="@+id/zoomOutButton"
@@ -222,9 +223,9 @@
             android:minHeight="40dp"
             android:paddingLeft="10dp"
             android:paddingRight="10dp"
-            android:text="\u2212"
+            android:text="@string/action_zoom_out"
             android:textSize="14sp"
-            android:contentDescription="Zoom out" />
+            android:contentDescription="@string/cd_zoom_out" />
 
         <TextView
             android:id="@+id/zoomText"
@@ -234,7 +235,7 @@
             android:minWidth="52dp"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
-            android:text="100%"
+            android:text="@string/zoom_percent_default"
             android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
@@ -246,9 +247,9 @@
             android:minHeight="40dp"
             android:paddingLeft="10dp"
             android:paddingRight="10dp"
-            android:text="+"
+            android:text="@string/action_zoom_in"
             android:textSize="14sp"
-            android:contentDescription="Zoom in" />
+            android:contentDescription="@string/cd_zoom_in" />
 
         <Button
             android:id="@+id/qualityButton"
@@ -259,8 +260,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-                            android:text="Q:High"
-                android:textSize="12sp" />
+                            android:text="@string/key_quality_high"
+                android:textSize="12sp"
+                android:contentDescription="@string/cd_quality" />
         </LinearLayout>
     </LinearLayout>
 
@@ -275,7 +277,7 @@
         android:paddingRight="8dp"
         android:paddingTop="3dp"
         android:paddingBottom="3dp"
-        android:text="drag locked: tap to release"
+        android:text="@string/drag_locked"
         android:textColor="#FFFFFF"
         android:textSize="11sp"
         android:visibility="gone" />
@@ -288,7 +290,7 @@
         android:layout_margin="8dp"
         android:background="#99000000"
         android:padding="4dp"
-        android:text="Connecting..."
+        android:text="@string/status_connecting"
         android:textColor="#FFFFFF"
         android:textSize="11sp" />
 </FrameLayout>

@@ -168,7 +168,9 @@ class SessionActivity : Activity() {
         // FPS values divide the host's 60 Hz video timer, so each preset is
         // really delivered: 60/3 = 20, 60/2 = 30, 60/1 = 60. The same steps
         // are used by the adaptive bitrate controller (QUALITY_STEPS).
-        private val QUALITY_NAMES = arrayOf("Low", "Med", "High")
+        private val QUALITY_NAMES = intArrayOf(
+            R.string.quality_low, R.string.quality_med, R.string.quality_high
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -209,7 +211,7 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = "Bad connection settings: ${e.message}\nGo back and check the address, code and host id."
+            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
             return
         }
 
@@ -283,45 +285,45 @@ class SessionActivity : Activity() {
             val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
             if (text.isEmpty()) {
-                Toast.makeText(this, "Phone clipboard is empty. Copy some text first, then try again.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.toast_phone_clip_empty, Toast.LENGTH_SHORT).show()
             } else if (!connected) {
-                Toast.makeText(this, "Not connected yet. Wait for the laptop screen, then try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
                 session.sendClipboardText(text)
                 val tooLong = text.toByteArray(Charsets.UTF_8).size > CLIPBOARD_MAX_BYTES
-                val note = if (tooLong) " (cut to $CLIPBOARD_MAX_BYTES bytes)" else ""
-                Toast.makeText(this, "Sent phone clipboard to the laptop$note", Toast.LENGTH_SHORT).show()
+                val note = if (tooLong) getString(R.string.clipboard_cut_note, CLIPBOARD_MAX_BYTES) else ""
+                Toast.makeText(this, getString(R.string.toast_sent_clipboard, note), Toast.LENGTH_SHORT).show()
             }
         }
         // Get clip: ask the laptop for its clipboard text and copy it here.
         findViewById<Button>(R.id.getClipboardButton).setOnClickListener {
             if (!connected) {
-                Toast.makeText(this, "Not connected yet. Wait for the laptop screen, then try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
                 session.requestClipboard()
-                Toast.makeText(this, "Asking the laptop for its clipboard...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.toast_asking_clipboard, Toast.LENGTH_SHORT).show()
             }
         }
         // Rotate the pairing code on the laptop; the new code comes back here.
         findViewById<Button>(R.id.rotateCodeButton).setOnClickListener {
             if (!connected) {
-                Toast.makeText(this, "Not connected yet. Wait for the laptop screen, then try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
                 AlertDialog.Builder(this)
-                    .setTitle("Rotate pairing code?")
-                    .setMessage("The laptop will get a new code. The current session stays open, but new connections must use the new code. Continue?")
-                    .setPositiveButton("Rotate") { _, _ ->
+                    .setTitle(R.string.dlg_rotate_title)
+                    .setMessage(R.string.dlg_rotate_msg)
+                    .setPositiveButton(R.string.action_rotate) { _, _ ->
                         session.requestRotateCode()
-                        Toast.makeText(this, "Rotating the pairing code...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, R.string.toast_rotating, Toast.LENGTH_SHORT).show()
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.action_cancel, null)
                     .show()
             }
         }
         // Power menu (#50): lock, sign out, sleep, restart. Each asks to confirm.
         findViewById<Button>(R.id.powerButton).setOnClickListener {
             if (!connected) {
-                Toast.makeText(this, "Not connected yet. Wait for the laptop screen, then try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
                 showPowerMenu()
             }
@@ -329,7 +331,7 @@ class SessionActivity : Activity() {
         // Share screen (#64): list the laptop monitors and pick one.
         findViewById<Button>(R.id.shareScreenButton).setOnClickListener {
             if (!connected) {
-                Toast.makeText(this, "Not connected yet. Wait for the laptop screen, then try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
                 monitorPickerPending = true
                 session.requestMonitors()
@@ -384,9 +386,9 @@ class SessionActivity : Activity() {
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Connection report")
+                .setTitle(R.string.dlg_report_title)
                 .setMessage(session.connectionReport())
-                .setPositiveButton("OK", null)
+                .setPositiveButton(R.string.action_ok, null)
                 .show()
         }
 
@@ -417,7 +419,7 @@ class SessionActivity : Activity() {
         clipboard.setPrimaryClip(ClipData.newPlainText("RemoteControl diagnostics", text))
         // Android 13 and later show their own message for a copy.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_diagnostics_copied, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -453,11 +455,11 @@ class SessionActivity : Activity() {
     }
 
     private fun updatePrivateLabel() {
-        privateButton?.text = if (privateWanted) "Priv:on" else "Priv:off"
+        privateButton?.text = getString(if (privateWanted) R.string.key_private_on else R.string.key_private_off)
     }
 
     private fun updateQualityLabel() {
-        qualityButton?.text = "Q:" + QUALITY_NAMES[qualityIndex]
+        qualityButton?.text = getString(R.string.key_quality, getString(QUALITY_NAMES[qualityIndex]))
     }
 
     // -- keyboard row (#59) -------------------------------------------------
@@ -465,10 +467,10 @@ class SessionActivity : Activity() {
     /** Build the optional row: Ctrl, Alt, Shift, Win, F1..F24, media keys and Copy info. */
     private fun buildKeyRow() {
         val mods = listOf(
-            "Ctrl" to MOD_CTRL,
-            "Alt" to MOD_ALT,
-            "Shift" to MOD_SHIFT,
-            "Win" to MOD_SUPER,
+            getString(R.string.label_ctrl) to MOD_CTRL,
+            getString(R.string.label_alt) to MOD_ALT,
+            getString(R.string.label_shift) to MOD_SHIFT,
+            getString(R.string.label_win) to MOD_SUPER,
         )
         for ((label, bit) in mods) {
             val b = makeRowButton(label)
@@ -481,19 +483,19 @@ class SessionActivity : Activity() {
         }
         // F1..F24: one keysym range (KEY_F1 + i) covers all of them (#139).
         for (i in 0 until 24) {
-            val b = makeRowButton("F${i + 1}")
+            val b = makeRowButton(getString(R.string.f_key_label, i + 1))
             b.setOnClickListener { sendKeyWithModifiers(KEY_F1 + i) }
             keyRow.addView(b)
         }
         // Media keys (#139): keysyms above 0xFFFF, sent as EV_KEY_EXT.
         val media = listOf(
-            "Play" to KEY_MEDIA_PLAY_PAUSE,
-            "Prev" to KEY_MEDIA_PREV,
-            "Next" to KEY_MEDIA_NEXT,
-            "Stop" to KEY_MEDIA_STOP,
-            "Mute" to KEY_MEDIA_MUTE,
-            "Vol-" to KEY_MEDIA_VOLUME_DOWN,
-            "Vol+" to KEY_MEDIA_VOLUME_UP,
+            getString(R.string.media_play) to KEY_MEDIA_PLAY_PAUSE,
+            getString(R.string.media_prev) to KEY_MEDIA_PREV,
+            getString(R.string.media_next) to KEY_MEDIA_NEXT,
+            getString(R.string.media_stop) to KEY_MEDIA_STOP,
+            getString(R.string.media_mute) to KEY_MEDIA_MUTE,
+            getString(R.string.media_vol_down) to KEY_MEDIA_VOLUME_DOWN,
+            getString(R.string.media_vol_up) to KEY_MEDIA_VOLUME_UP,
         )
         for ((label, keysym) in media) {
             val b = makeRowButton(label)
@@ -501,7 +503,7 @@ class SessionActivity : Activity() {
             keyRow.addView(b)
         }
         // #56: here and not in the bar below, where it would push the text field off a small phone.
-        val copy = makeRowButton("Copy info")
+        val copy = makeRowButton(getString(R.string.action_copy_info))
         copy.setOnClickListener { copyDiagnostics() }
         keyRow.addView(copy)
         updateModifierButtons()
@@ -553,28 +555,33 @@ class SessionActivity : Activity() {
     /** Power menu (#50): pick an action, confirm it, then send it. */
     private fun showPowerMenu() {
         val actions = intArrayOf(POWER_LOCK, POWER_SIGNOUT, POWER_SLEEP, POWER_RESTART)
-        val labels = arrayOf("Lock", "Sign out", "Sleep", "Restart")
+        val labels = arrayOf(
+            getString(R.string.power_lock),
+            getString(R.string.power_signout),
+            getString(R.string.power_sleep),
+            getString(R.string.power_restart),
+        )
         AlertDialog.Builder(this)
-            .setTitle("Laptop power")
+            .setTitle(R.string.dlg_power_title)
             .setItems(labels) { _, which ->
                 val action = actions[which]
                 val warning = when (action) {
-                    POWER_SIGNOUT -> "This closes all programs and signs out of Windows."
-                    POWER_RESTART -> "This closes all programs and restarts the laptop."
-                    POWER_SLEEP -> "The laptop goes to sleep. It may drop the connection."
-                    else -> "The laptop screen locks."
+                    POWER_SIGNOUT -> getString(R.string.power_warn_signout)
+                    POWER_RESTART -> getString(R.string.power_warn_restart)
+                    POWER_SLEEP -> getString(R.string.power_warn_sleep)
+                    else -> getString(R.string.power_warn_lock)
                 }
                 AlertDialog.Builder(this)
-                    .setTitle("${labels[which]} the laptop?")
+                    .setTitle(getString(R.string.dlg_power_confirm, labels[which]))
                     .setMessage(warning)
                     .setPositiveButton(labels[which]) { _, _ ->
                         session.requestPower(action)
-                        Toast.makeText(this, "Sending ${labels[which].lowercase()}...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.toast_sending_action, labels[which].lowercase()), Toast.LENGTH_SHORT).show()
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.action_cancel, null)
                     .show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
 
@@ -596,7 +603,7 @@ class SessionActivity : Activity() {
                 session.setManualQuality(qualityIndex)
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
-                statsText.text = "Connected ${width}x${height}@$fps  handshake %.1f ms".format(handshakeMs)
+                statsText.text = getString(R.string.status_connected, width, height, fps, handshakeMs)
                 showControls()
             }
         }
@@ -613,15 +620,15 @@ class SessionActivity : Activity() {
                 if (status != CLIPBOARD_STATUS_OK) {
                     Toast.makeText(
                         this@SessionActivity,
-                        "Laptop clipboard is not available. On Linux, install xclip.",
+                        getString(R.string.clip_laptop_unavailable),
                         Toast.LENGTH_LONG,
                     ).show()
                     return@post
                 }
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 cm?.setPrimaryClip(ClipData.newPlainText("laptop clipboard", text))
-                val note = if (text.isEmpty()) "Laptop clipboard is empty. Copy some text on the laptop first."
-                else "Laptop clipboard copied to the phone (${text.length} characters)."
+                val note = if (text.isEmpty()) getString(R.string.clip_laptop_empty)
+                else getString(R.string.clip_laptop_copied, text.length)
                 Toast.makeText(this@SessionActivity, note, Toast.LENGTH_SHORT).show()
             }
         }
@@ -630,16 +637,16 @@ class SessionActivity : Activity() {
             mainHandler.post {
                 if (destroyed) return@post
                 val name = when (action) {
-                    POWER_LOCK -> "Lock"
-                    POWER_SIGNOUT -> "Sign out"
-                    POWER_SLEEP -> "Sleep"
-                    POWER_RESTART -> "Restart"
-                    else -> "Power action"
+                    POWER_LOCK -> getString(R.string.power_lock)
+                    POWER_SIGNOUT -> getString(R.string.power_signout)
+                    POWER_SLEEP -> getString(R.string.power_sleep)
+                    POWER_RESTART -> getString(R.string.power_restart)
+                    else -> getString(R.string.power_action_generic)
                 }
                 val note = when (status) {
-                    POWER_OK -> "$name sent to the laptop."
-                    POWER_NOT_SUPPORTED -> "$name is not supported on the laptop's system. Try another action."
-                    else -> "$name failed on the laptop. Check the laptop, then try again."
+                    POWER_OK -> getString(R.string.power_sent, name)
+                    POWER_NOT_SUPPORTED -> getString(R.string.power_not_supported, name)
+                    else -> getString(R.string.power_failed, name)
                 }
                 Toast.makeText(this@SessionActivity, note, Toast.LENGTH_LONG).show()
             }
@@ -666,24 +673,23 @@ class SessionActivity : Activity() {
                 if (!monitorPickerPending) {
                     Toast.makeText(
                         this@SessionActivity,
-                        "Sharing monitor ${current + 1} (${picked?.width ?: 0}x${picked?.height ?: 0}).",
+                        getString(R.string.toast_sharing_monitor, current + 1, picked?.width ?: 0, picked?.height ?: 0),
                         Toast.LENGTH_SHORT,
                     ).show()
                     return@post
                 }
                 monitorPickerPending = false
                 val labels = monitors.map { m ->
-                    val name = "Monitor ${m.index + 1} — ${m.width}x${m.height}" +
-                        if (m.primary) " (main)" else "" +
-                        if (m.index == current) "  ✓" else ""
-                    name
+                    getString(R.string.monitor_entry, m.index + 1, m.width, m.height) +
+                        (if (m.primary) getString(R.string.monitor_main) else "") +
+                        (if (m.index == current) getString(R.string.monitor_current) else "")
                 }.toTypedArray()
                 AlertDialog.Builder(this@SessionActivity)
-                    .setTitle("Share screen")
+                    .setTitle(R.string.dlg_share_screen)
                     .setItems(labels) { _, which ->
                         if (which != current) session.selectMonitor(which)
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.action_cancel, null)
                     .show()
             }
         }
@@ -700,14 +706,14 @@ class SessionActivity : Activity() {
                 } catch (_: Exception) {
                 }
                 AlertDialog.Builder(this@SessionActivity)
-                    .setTitle("New pairing code")
-                    .setMessage("The laptop now uses this code. Write it down; the old code no longer works.\n\n$newCode")
-                    .setPositiveButton("Copy") { _, _ ->
+                    .setTitle(R.string.dlg_new_code_title)
+                    .setMessage(getString(R.string.dlg_new_code_msg, newCode))
+                    .setPositiveButton(R.string.action_copy) { _, _ ->
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("pairing code", newCode))
-                        Toast.makeText(this@SessionActivity, "Code copied.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@SessionActivity, R.string.toast_code_copied, Toast.LENGTH_SHORT).show()
                     }
-                    .setNegativeButton("OK", null)
+                    .setNegativeButton(R.string.action_ok, null)
                     .show()
             }
         }
@@ -733,7 +739,7 @@ class SessionActivity : Activity() {
         }
         stopKeepAlive()
         showControls()
-        statsText.text = "$message\nGoing back to edit the laptop details..."
+        statsText.text = getString(R.string.status_stop_retry, message)
         mainHandler.postDelayed({
             if (!destroyed && !isFinishing) finish()
         }, 1800)
@@ -749,7 +755,7 @@ class SessionActivity : Activity() {
         val delayMs = minOf(10_000L, 1000L shl reconnectAttempt.coerceAtMost(3))
         reconnectAttempt++
         showControls()
-        statsText.text = "Disconnected: $message\nReconnecting in %.0f s...".format(delayMs / 1000.0)
+        statsText.text = getString(R.string.status_reconnecting_in, message, delayMs / 1000.0)
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
 
@@ -765,16 +771,16 @@ class SessionActivity : Activity() {
         }
         val surface = surfaceView.holder.surface
         if (!sessionStarted || surface == null || !surface.isValid) {
-            scheduleReconnect("screen not ready. Keep the app open.")
+            scheduleReconnect(getString(R.string.status_screen_not_ready))
             return
         }
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = "Bad connection settings: ${e.message}\nGo back and check the address, code and host id."
+            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
             return
         }
-        statsText.text = "Reconnecting..."
+        statsText.text = getString(R.string.status_reconnecting)
         session.start(surface)
     }
 
@@ -845,7 +851,7 @@ class SessionActivity : Activity() {
         lp.leftMargin = left
         lp.topMargin = top
         surfaceView.layoutParams = lp
-        zoomText.text = "${(zoom * 100).roundToInt()}%"
+        zoomText.text = getString(R.string.zoom_percent, (zoom * 100).roundToInt())
     }
 
     /** Zoom to newZoom keeping the container point (focusX, focusY) fixed. */
