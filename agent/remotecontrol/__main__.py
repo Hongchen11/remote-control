@@ -530,7 +530,7 @@ def rotate_host_log(path: Path) -> None:
 
 
 class _HostLogTee:
-    """Write stdout to the terminal and host.log, with the pairing code hidden."""
+    """Write output to the terminal and host.log, with the pairing code hidden."""
 
     def __init__(self, stream, log_file):
         self._stream = stream
@@ -559,12 +559,13 @@ def _run_host_with_log(args) -> int:
         log = open(log_path, "a", encoding="utf-8")
     except OSError:
         return cmd_host(args)
-    old = sys.stdout
-    sys.stdout = _HostLogTee(old, log)
+    old_out, old_err = sys.stdout, sys.stderr
+    sys.stdout = _HostLogTee(old_out, log)
+    sys.stderr = _HostLogTee(old_err, log)
     try:
         return cmd_host(args)
     finally:
-        sys.stdout = old
+        sys.stdout, sys.stderr = old_out, old_err
         log.close()
 
 

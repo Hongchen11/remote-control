@@ -13,10 +13,8 @@ rem Optional: screen to share, 0 = main (default).
 rem Change the line below, or set RC_MONITOR in the environment.
 set "MONITOR=0"
 if defined RC_MONITOR set "MONITOR=%RC_MONITOR%"
-rem Rotate the logs when they grow past 5 MB (one old file kept).
-if exist "%LOG%" (
-  for %%A in ("%LOG%") do if %%~zA GTR 5242880 move /Y "%LOG%" "%LOG%.1" >nul
-)
+rem Rotate helper.log when it grows past 5 MB (one old file kept).
+rem The host rotates host.log itself.
 if exist "%HLOG%" (
   for %%A in ("%HLOG%") do if %%~zA GTR 5242880 move /Y "%HLOG%" "%HLOG%.1" >nul
 )
