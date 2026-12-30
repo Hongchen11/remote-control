@@ -50,6 +50,7 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x14 | PONG | host -> phone | PING payload + `<u64 host_now_ns>` |
 | 0x15 | STATS | phone -> host | `<u32 frames_received, u32 frames_lost, u32 jitter_us, u32 decode_us, u32 rtt_us, u32 requested_bitrate>` every 250 ms (see below) |
 | 0x16 | QUALITY | phone -> host | `<u16 fps, u32 bitrate_bps>` (fps 5..120, bitrate 200 kbps..20 Mbps) |
+| 0x17 | VIDEO_FEC | host -> client | video parity datagram: metadata + `<u32 data_len, parity bytes>`; only sent when the phone set `0x10` FEC |
 | 0x17 | HELLO_REJECT | host -> phone | `<u8 reason>`; plaintext header + 1 byte (type 0x17, same session as the bad HELLO) |
 | 0x1B | IDLE | phone -> host | `<u8 idle>`: 1 = no input for N seconds, 0 = input is back |
 | 0x1C | PRIVATE | phone <-> host | `<u8 on>`: 1 = private mode on, 0 = off |
@@ -126,8 +127,16 @@ offset size field
 - An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
   block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
   capabilities. Both cases keep the v1 behaviour.
-- This version advertises the feedback and reject reason flags, H.264 and
-  H.265 (HEVC). Audio, file transfer and FEC flags are reserved.
+- This version advertises the feedback, reject reason and FEC flags, H.264
+  and H.265 (HEVC). Audio and file transfer flags are reserved.
+- FEC (`0x10`, #135): when the phone sends this flag, the host adds two
+  datagrams to each video frame with more than one fragment: the last
+  fragment again (new seq, so it is not a replay) and one `VIDEO_FEC` parity
+  datagram (XOR of all chunks padded to the longest chunk, plus the frame
+  data length). The phone rebuilds any one lost fragment from them. Without
+  the flag the stream is unchanged (the Android app today). Video has no
+  NACK; a frame that cannot be rebuilt is still recovered with a keyframe
+  request.
 - Codec choice: the host offers H.265 when the phone lists it and the host
   encoder setting can do HEVC (HEVC names, or `auto`). If no HEVC encoder
   opens, the host falls back to H.264 and drops H.265 from the session set.

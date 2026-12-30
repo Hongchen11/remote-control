@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Video loss repair (Phase 2c, #135):** when the phone advertises `CAP_FEC`, the host repeats the last fragment of a multi-fragment video frame and adds one `VIDEO_FEC` parity datagram. `FrameReassembler` rebuilds one lost fragment from the parity XOR and counts it (`recovered`). The Python phone advertises `CAP_FEC`; the Android app does not, so its stream is unchanged. 5 new tests in `test_fec.py`.
 - **HEVC with H.264 fallback (Phase 2b):** the host can encode H.265 (HEVC) with `hevc_nvenc`, `hevc_qsv`, `hevc_amf` or `libx265`; `--encoder auto` tries HEVC first and keeps H.264 when no HEVC encoder works. The host picks HEVC only when the phone lists it in `HELLO`; a phone that does not (the Android app today) still gets H.264. The Python phone advertises and decodes HEVC. 6 new tests in `test_hevc.py`; test count 264 Python.
 - **Rate control (Phase 2d):** the host skips a frame when the last encode took longer than one frame period (`frames_skipped` in stats). Forced keyframes from phone requests now have a 0.25 s cooldown. `should_skip_frame()`, `keyframe_allowed()` and 4 tests in `test_rate_control.py`.
 - **Encoder probe (#91):** `remotecontrol host --probe-encoders` times each H.264 encoder (NVENC, Quick Sync, AMF, Media Foundation, libx264) on a test pattern and prints ms per frame, or why the encoder failed. `probe_encoders()` and `format_probe()` in `encoder.py`, 3 new tests in `test_encoder_capture.py`.

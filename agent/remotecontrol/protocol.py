@@ -37,6 +37,7 @@ T_PING = 0x13
 T_PONG = 0x14
 T_STATS = 0x15
 T_QUALITY = 0x16  # client -> host: <HI (fps, bitrate bits/s)
+T_VIDEO_FEC = 0x17  # host -> client: video parity fragment (only if CAP_FEC)
 T_HELLO_REJECT = 0x17  # host -> phone: plaintext header only, HELLO did not open
 T_ROTATE_CODE = 0x22  # phone -> host: request a new pairing code (empty payload)
 T_ROTATE_CODE_RESULT = 0x23  # host -> phone: <utf8 new code>
@@ -476,8 +477,15 @@ def fragment_frame(
     height: int,
     keyframe: bool,
     mtu: int = DEFAULT_MTU,
+    fec: bool = False,
 ) -> List[bytes]:
-    """Split one encoded frame into encrypted datagrams."""
+    """Split one encoded frame into encrypted datagrams.
+
+    With fec=True (the phone sent CAP_FEC) and more than one fragment, two
+    extra datagrams go out: the last fragment again (new seq, so it is not a
+    replay), and one parity datagram T_VIDEO_FEC with the XOR of all chunks.
+    Any single lost fragment can then be rebuilt by the phone (#135).
+    """
     chunk_max = max_chunk_size(mtu)
     chunks = [data[i : i + chunk_max] for i in range(0, len(data), chunk_max)] or [b""]
     count = len(chunks)
@@ -492,6 +500,32 @@ def fragment_frame(
                 payload,
                 frame_id=frame_id,
                 frag_index=index,
+                frag_count=count,
+                flags=flags,
+            )
+        )
+    if fec and count > 1:
+        out.append(
+            channel.seal(
+                T_VIDEO,
+                meta + chunks[-1],
+                frame_id=frame_id,
+                frag_index=count - 1,
+                frag_count=count,
+                flags=flags,
+            )
+        )
+        size = max(len(c) for c in chunks)
+        acc = 0
+        for c in chunks:
+            acc ^= int.from_bytes(c.ljust(size, b"\0"), "big")
+        parity_payload = meta + struct.pack("<I", len(data)) + acc.to_bytes(size, "big")
+        out.append(
+            channel.seal(
+                T_VIDEO_FEC,
+                parity_payload,
+                frame_id=frame_id,
+                frag_index=0,
                 frag_count=count,
                 flags=flags,
             )
@@ -592,6 +626,8 @@ class _Pending:
     meta: Tuple[int, int, int, int, bool]
     chunks: Dict[int, bytes] = field(default_factory=dict)
     first_ns: int = 0
+    parity: Optional[bytes] = None
+    total_len: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.first_ns = time.monotonic_ns()
@@ -604,9 +640,10 @@ class FrameReassembler:
         self.max_pending = max_pending
         self.frames: Dict[int, _Pending] = {}
         self.latest_done = -1
+        self.recovered = 0
 
     def add(self, pkt: Packet, payload: bytes) -> Optional[CompletedFrame]:
-        if pkt.type != T_VIDEO:
+        if pkt.type not in (T_VIDEO, T_VIDEO_FEC):
             return None
         if len(payload) < META_SIZE:
             raise ProtocolError("short video payload")
@@ -632,9 +669,35 @@ class FrameReassembler:
         elif pending.frag_count != pkt.frag_count:
             raise ProtocolError("fragment count mismatch")
 
-        pending.chunks[pkt.frag_index] = payload[META_SIZE:]
+        if pkt.type == T_VIDEO_FEC:
+            body = payload[META_SIZE:]
+            if len(body) < 4:
+                raise ProtocolError("short parity payload")
+            pending.total_len = struct.unpack_from("<I", body, 0)[0]
+            pending.parity = body[4:]
+        else:
+            pending.chunks[pkt.frag_index] = payload[META_SIZE:]
         if len(pending.chunks) < pending.frag_count:
-            return None
+            missing = [i for i in range(pending.frag_count) if i not in pending.chunks]
+            if not (
+                len(missing) == 1
+                and pending.parity is not None
+                and pending.total_len is not None
+            ):
+                return None
+            # One fragment is missing and the parity datagram arrived: rebuild
+            # it from the parity XOR and the fragments we have.
+            size = len(pending.parity)
+            acc = int.from_bytes(pending.parity, "big")
+            for c in pending.chunks.values():
+                acc ^= int.from_bytes(c.ljust(size, b"\0"), "big")
+            rebuilt = acc.to_bytes(size, "big")
+            known = sum(len(c) for c in pending.chunks.values())
+            want = pending.total_len - known
+            if want < 0 or want > size:
+                return None
+            pending.chunks[missing[0]] = rebuilt[:want]
+            self.recovered += 1
 
         ordered = [pending.chunks[i] for i in range(pending.frag_count)]
         data = b"".join(ordered)

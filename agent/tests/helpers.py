@@ -8,7 +8,7 @@ from typing import Optional
 
 from remotecontrol.host import Host, HostConfig
 from remotecontrol.injector import RecordingInjector
-from remotecontrol.protocol import HEADER_SIZE, T_VIDEO, unpack_header
+from remotecontrol.protocol import HEADER_SIZE, T_VIDEO, T_VIDEO_FEC, unpack_header
 
 
 class LossyProxy:
@@ -25,12 +25,17 @@ class LossyProxy:
         drop_fragment_index: Optional[int] = None,
         drop_every_nth_frame: int = 0,
         max_drops: Optional[int] = None,
+        drop_fec: bool = False,
     ):
         self.host_addr = host_addr
         self.drop_video_fragments = drop_video_fragments or set()
         self.drop_fragment_index = drop_fragment_index
         self.drop_every_nth_frame = drop_every_nth_frame
         self.max_drops = max_drops
+        # With drop_fec, the parity datagram of a frame that lost a video
+        # fragment is dropped too, so that frame cannot be repaired (#135).
+        self.drop_fec = drop_fec
+        self._lost_frame: Optional[int] = None
         self.client_addr: Optional[tuple] = None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", 0))
@@ -57,12 +62,15 @@ class LossyProxy:
     def _should_drop(self, data: bytes) -> bool:
         if len(data) < HEADER_SIZE:
             return False
+        pkt = unpack_header(data)
+        if pkt.type == T_VIDEO_FEC:
+            return self.drop_fec and pkt.frame_id == self._lost_frame
         if self.max_drops is not None and self.dropped >= self.max_drops:
             return False
-        pkt = unpack_header(data)
         if pkt.type != T_VIDEO:
             return False
         if (pkt.frame_id, pkt.frag_index) in self.drop_video_fragments:
+            self._lost_frame = pkt.frame_id
             return True
         if self.drop_fragment_index is not None:
             base = self._frame_ids.setdefault(pkt.frame_id, None)
@@ -73,6 +81,7 @@ class LossyProxy:
                 else:
                     self._frame_ids[pkt.frame_id] = False
             if self._frame_ids[pkt.frame_id] and pkt.frag_index == self.drop_fragment_index:
+                self._lost_frame = pkt.frame_id
                 return True
         return False
 
