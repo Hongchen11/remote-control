@@ -21,6 +21,8 @@ Thanks for your interest. Issues and pull requests are welcome.
 
 4. Update [CHANGELOG.md](CHANGELOG.md) under a new version heading.
 5. Do not commit secrets, keystores, APKs, logs or personal IP addresses.
+6. Maintainers: follow [docs/RELEASE.md](docs/RELEASE.md) for a version
+   release.
 
 ## Code style
 
