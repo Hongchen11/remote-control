@@ -213,7 +213,7 @@ them):
 | `--capture` | `auto` | `dxgis` (Windows), `mss` (X11), `synthetic` (tests). |
 | `--monitor` | `0` | Screen to share, `0` is the main one. The pointer from the phone lands on this screen. A number that does not exist stops the host with a message. |
 | `--injector` | `auto` | `win` (Windows), `x11`, `recording` (tests). |
-| `--encoder` | `auto` | `auto`, `libx264`, or a hardware encoder name. |
+| `--encoder` | `auto` | `auto`, `libx264`, `libx265`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, or an H.264 hardware name. `auto` uses HEVC when the phone supports it. |
 | `--probe-encoders` | off | Time each encoder on a test pattern and exit (#91). |
 | `--no-keep-awake` | off | Do not keep the laptop awake while the host runs. |
 | `--no-tray` | off | Do not show the Windows tray icon. The tray icon shows the host state and has pause/resume, open host.log, restart and stop. |

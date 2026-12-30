@@ -31,7 +31,7 @@ from .net import format_hostport, open_udp, resolve_host
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import run_power
 from .private_mode import PrivateMode
-from .encoder import H264Encoder
+from .encoder import H264Encoder, is_hevc_name
 from .injector import Injector, create_injector
 from .inputs import (
     EV_CLOSE,
@@ -52,6 +52,7 @@ from .protocol import (
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
     CODEC_H264,
+    CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -86,6 +87,7 @@ from .protocol import (
     pack_clipboard_data,
     pack_header,
     pack_hello_ack,
+    pick_codec,
     pack_power_result,
     pack_monitors_result,
     pack_private,
@@ -123,7 +125,36 @@ def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_
     if last_key_at <= 0:
         return True
     return now - last_key_at >= cooldown
-HOST_CODECS = (CODEC_H264,)
+HOST_CODECS = (CODEC_H264, CODEC_HEVC)
+
+
+def host_codecs_for(encoder: str):
+    """Codecs the host offers for this --encoder value (HEVC first)."""
+    wanted = (encoder or "auto").strip().lower()
+    if wanted in ("auto", "") or is_hevc_name(wanted):
+        return (CODEC_HEVC, CODEC_H264)
+    return (CODEC_H264,)
+
+
+def _contains_hevc_keyframe(data: bytes) -> bool:
+    """True when an Annex B HEVC stream has an IDR or CRA slice (types 19-21)."""
+    n = len(data)
+    i = 0
+    while i + 4 < n:
+        if data[i] == 0 and data[i + 1] == 0:
+            if data[i + 2] == 1:
+                hdr = i + 3
+            elif data[i + 2] == 0 and data[i + 3] == 1:
+                hdr = i + 4
+            else:
+                i += 1
+                continue
+            if hdr + 1 < n and ((data[hdr] >> 1) & 0x3F) in (19, 20, 21):
+                return True
+            i = hdr + 2
+            continue
+        i += 1
+    return False
 
 
 @dataclass
@@ -576,7 +607,17 @@ class Host:
             return
         self._hello_failures.pop(ip, None)
         client_caps = parse_hello(hello_plain)[1]
-        session_caps = negotiate_caps(client_caps, HOST_CAPS_FLAGS, HOST_CODECS)
+        session_caps = negotiate_caps(
+            client_caps, HOST_CAPS_FLAGS, host_codecs_for(self.cfg.encoder)
+        )
+        if pick_codec(session_caps) == CODEC_HEVC:
+            if not self._switch_codec("hevc"):
+                # HEVC encoder did not open: fall back to H.264 for this phone.
+                flags, codecs = session_caps
+                kept = tuple(c for c in codecs if c != CODEC_HEVC) or (CODEC_H264,)
+                session_caps = (flags, kept)
+        elif getattr(self.encoder, "video_codec", "h264") == "hevc":
+            self._switch_codec("h264")
         with self._state_lock:
             self.session = pkt.session
             self.c2h = cand
@@ -1083,8 +1124,12 @@ class Host:
                 continue
             data = b"".join(packets)
             self._frame_id += 1
-            # Determine keyframe from the encoded bitstream: an IDR NAL (type 5).
-            key = _contains_idr(data)
+            # Determine keyframe from the encoded bitstream: an IDR NAL (type 5)
+            # for H.264, or an IDR/CRA NAL (types 19-21) for HEVC.
+            if getattr(self.encoder, "video_codec", "h264") == "hevc":
+                key = _contains_hevc_keyframe(data)
+            else:
+                key = _contains_idr(data)
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
@@ -1096,6 +1141,35 @@ class Host:
                     self.last_fps = window_frames / (now - window_start)
                     window_frames = 0
                     window_start = now
+
+    def _switch_codec(self, codec: str) -> bool:
+        """Rebuild the encoder for another codec (same size, fps and bitrate).
+
+        Returns False when no encoder for that codec opens; the old encoder
+        stays in place then.
+        """
+        if getattr(self.encoder, "video_codec", "h264") == codec:
+            return True
+        wanted = self.cfg.encoder
+        if codec == "h264" and is_hevc_name(wanted or ""):
+            wanted = "auto"
+        with self._pipeline_lock:
+            old = self.encoder
+            try:
+                new = H264Encoder(
+                    self.width, self.height, self.cfg.fps, self._bitrate,
+                    encoder=wanted, codec=codec,
+                )
+            except Exception:
+                return False
+            if getattr(new, "video_codec", "h264") != codec:
+                new.close()
+                return False
+            self.encoder = new
+            old.close()
+        with self._keyframe_lock:
+            self._keyframe_wanted = True
+        return True
 
     def _apply_quality(self, fps: int, bitrate: int) -> None:
         """Switch the video fps and bitrate (same resolution) at runtime."""

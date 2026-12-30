@@ -470,7 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--monitor", type=int, default=0, help="monitor to share, 0 = main (default)")
     h.add_argument("--injector", default="auto")
     h.add_argument("--code", default="")
-    h.add_argument("--encoder", default="auto", help="auto, libx264, h264_qsv, h264_nvenc, h264_amf, h264_mf")
+    h.add_argument("--encoder", default="auto", help="auto, libx264, libx265, h264_qsv, h264_nvenc, h264_amf, h264_mf, hevc_qsv, hevc_nvenc, hevc_amf")
     h.add_argument("--probe-encoders", action="store_true", help="time each encoder on a test pattern and exit (#91)")
     h.add_argument("--no-keep-awake", action="store_true", help="do not block laptop sleep")
     h.add_argument("--no-tray", action="store_true", help="do not show the Windows tray icon")

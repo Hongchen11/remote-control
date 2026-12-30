@@ -22,13 +22,14 @@ from .crypto import (
     derive_relay_key,
     relay_room_auth,
 )
-from .encoder import H264Decoder
+from .encoder import H264Decoder, is_hevc_name
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
     CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CODEC_H264,
+    CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -59,6 +60,7 @@ from .protocol import (
     encode_clipboard_text,
     negotiate_caps,
     pack_hello,
+    pick_codec,
     pack_idle,
     pack_stats,
     parse_reject_reason,
@@ -75,7 +77,9 @@ from .stats import SessionStats
 
 # Capabilities the reference phone advertises in HELLO.
 CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
-CLIENT_CODECS = (CODEC_H264,)
+# The Python phone can decode HEVC too. Phones that cannot (Android today)
+# send H.264 only and the host keeps H.264 for them.
+CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
 
 INPUT_RESEND_MS = 30.0
 INPUT_MAX_ATTEMPTS = 6
@@ -201,6 +205,13 @@ class PhoneClient:
             return False
         w, h, fps, caps = unpack_hello_ack(payload)
         self.caps = caps
+        chosen = pick_codec(caps)
+        self.video_codec = chosen
+        if self.decoder is not None and self.decoder.codec_name != (
+            "hevc" if chosen == CODEC_HEVC else "h264"
+        ):
+            self.decoder.close()
+            self.decoder = H264Decoder(codec="hevc" if chosen == CODEC_HEVC else "h264")
         self.info = ClientInfo(
             width=w, height=h, fps=fps,
             handshake_ms=(time.monotonic_ns() - t0) / 1e6,
