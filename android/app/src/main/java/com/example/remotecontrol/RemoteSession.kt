@@ -113,6 +113,7 @@ class RemoteSession(
     private var inputLost = 0
     private var cursorUpdates = 0
     private var lastFrameId = -1
+    private val frameGate = SessionUi.FrameGate()
     private var lastVideoNs = 0L
     private var lastRenderedNs = 0L
     private var lastKeyframeReqNs = 0L
@@ -578,6 +579,7 @@ class RemoteSession(
             val dropped = frame.frameId - lastFrameId - 1
             framesDropped += dropped
             synchronized(adaptLock) { adaptLost += dropped }
+            frameGate.onGap()
             if (!frame.keyframe) requestKeyframe()
         } else if (lastFrameId >= 0 && frame.frameId <= lastFrameId) {
             return
@@ -587,11 +589,13 @@ class RemoteSession(
         if (frame.keyframe) keyframesReceived += 1
 
         val d = decoder ?: return
+        if (!frameGate.shouldSubmit(frame.keyframe)) return
         val t0 = System.nanoTime()
         val rendered = try {
             d.submit(frame.data, frame.captureNs / 1000)
         } catch (_: Exception) {
             decodeErrors += 1
+            frameGate.onGap()
             recoverDecoder()
             return
         }
@@ -619,6 +623,7 @@ class RemoteSession(
     }
 
     private fun recoverDecoder() {
+        frameGate.onGap()
         val surface = pendingSurface ?: return
         try {
             decoder?.release()

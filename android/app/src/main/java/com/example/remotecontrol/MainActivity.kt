@@ -15,11 +15,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -30,6 +33,8 @@ import java.net.SocketTimeoutException
 private data class BeaconHit(val ip: String, val info: BeaconInfo)
 
 class MainActivity : Activity() {
+    // Set by onCreate: redraws the saved laptop cards with the latest list.
+    private var refreshSavedCards: () -> Unit = {}
     // #61: keeps the "Not on Wi-Fi" note right while this screen shows.
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -47,6 +52,18 @@ class MainActivity : Activity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         setContentView(R.layout.activity_main)
+
+        // Same light motion as the preview: title shine, page entrance and glare on the main buttons.
+        UiMotion.blurIn(findViewById(R.id.welcomeTitle))
+        UiMotion.staggerIn(listOf(
+            findViewById(R.id.laptopsButton),
+            findViewById(R.id.findButton),
+            findViewById(R.id.wakeButton),
+            findViewById(R.id.connectButton),
+            findViewById(R.id.scanQrButton),
+        ), 50L)
+        UiMotion.attachGlare(findViewById(R.id.connectButton))
+        UiMotion.attachGlare(findViewById(R.id.findButton))
 
         val nameInput = findViewById<EditText>(R.id.nameInput)
         val hostInput = findViewById<EditText>(R.id.hostInput)
@@ -66,7 +83,32 @@ class MainActivity : Activity() {
         val findButton = findViewById<Button>(R.id.findButton)
         val wakeButton = findViewById<Button>(R.id.wakeButton)
         val statusText = findViewById<TextView>(R.id.statusText)
+        val scroll = findViewById<ScrollView>(R.id.mainScroll)
+        val advancedSection = findViewById<View>(R.id.advancedSection)
+        val advancedToggle = findViewById<Button>(R.id.advancedToggle)
+        val savedChip = findViewById<TextView>(R.id.savedChip)
+        val savedList = findViewById<LinearLayout>(R.id.savedList)
+        val savedEmpty = findViewById<TextView>(R.id.savedEmpty)
         var activeWake: WakeClient? = null
+
+        // The advanced fields start folded. The toggle opens and closes them.
+        advancedToggle.setOnClickListener {
+            val open = advancedSection.visibility != View.VISIBLE
+            advancedSection.visibility = if (open) View.VISIBLE else View.GONE
+            advancedToggle.text = getString(
+                if (open) R.string.action_hide_advanced else R.string.action_show_advanced
+            )
+        }
+
+        // Show a field error under the field and in the status line, and
+        // bring the field into view.
+        fun fail(field: View, message: String) {
+            statusText.text = message
+            if (field is EditText) {
+                field.error = message
+                field.requestFocus()
+            }
+        }
 
         // Do not write the pairing token into saved instance state.
         codeInput.isSaveEnabled = false
@@ -102,12 +144,12 @@ class MainActivity : Activity() {
         fun validCodeAndHost(): Boolean {
             val code = codeInput.text.toString().trim()
             val hostId = hostIdInput.text.toString().trim().replace("-", "")
-            if (code.length < 6 || code.length > 64) {
-                statusText.text = getString(R.string.status_enter_code_host)
+            if (!MainForm.codeOk(code)) {
+                fail(codeInput, getString(R.string.status_enter_code_host))
                 return false
             }
-            if (hostId.length != 16 || hostId.any { it !in "0123456789abcdefABCDEF" }) {
-                statusText.text = getString(R.string.status_bad_host_id)
+            if (!MainForm.hostIdOk(hostId)) {
+                fail(hostIdInput, getString(R.string.status_bad_host_id))
                 return false
             }
             return true
@@ -140,8 +182,53 @@ class MainActivity : Activity() {
             PairingStore.saveList(this, laptops)
         }
 
+        // One card for each saved laptop. Tap a card to load that laptop.
+        fun renderSavedCards() {
+            laptops = PairingStore.loadList(this)
+            currentKey = laptops.active
+            savedList.removeAllViews()
+            val list = laptops.laptops
+            if (list.isEmpty()) {
+                savedList.visibility = View.GONE
+                savedChip.visibility = View.GONE
+                savedEmpty.visibility = View.VISIBLE
+                return
+            }
+            savedEmpty.visibility = View.GONE
+            savedChip.visibility = View.VISIBLE
+            savedChip.text = getString(R.string.saved_count, list.size)
+            savedList.visibility = View.VISIBLE
+            val inflater = LayoutInflater.from(this)
+            for (s in list) {
+                val card = inflater.inflate(R.layout.item_laptop, savedList, false)
+                card.findViewById<TextView>(R.id.laptopName).text = laptopName(s)
+                val where = card.findViewById<TextView>(R.id.laptopWhere)
+                when (MainForm.savedPlace(s)) {
+                    PlaceKind.TAILSCALE ->
+                        where.text = getString(R.string.laptop_where_tailscale, s.tailscale)
+                    PlaceKind.HOST_PORT ->
+                        where.text = getString(R.string.laptop_where_port, s.host, s.port)
+                    PlaceKind.HOST_ID -> where.text = s.hostId
+                }
+                val isActive = laptopKey(s) == laptops.active
+                UiMotion.attachSpotlight(card, isActive)
+                card.setOnClickListener {
+                    if (laptopKey(s) != currentKey) PairingStore.resetQualityIndex(this@MainActivity)
+                    fillFromSaved(s)
+                    currentKey = laptopKey(s)
+                    laptops = laptops.select(currentKey)
+                    PairingStore.saveList(this@MainActivity, laptops)
+                    statusText.text = getString(R.string.status_picked, laptopName(s))
+                    renderSavedCards()
+                }
+                savedList.addView(card)
+            }
+        }
+        refreshSavedCards = { renderSavedCards() }
+        renderSavedCards()
+
         fun confirmForgetAll(count: Int) {
-            AlertDialog.Builder(this@MainActivity)
+            AlertDialog.Builder(this@MainActivity, R.style.HostDialog)
                 .setTitle(R.string.dlg_forget_all_title)
                 .setMessage(getString(R.string.dlg_forget_all_msg, count))
                 .setPositiveButton(R.string.action_forget_all) { _, _ ->
@@ -154,6 +241,7 @@ class MainActivity : Activity() {
                     codeInput.setText("")
                     hostIdInput.setText("")
                     statusText.text = getString(R.string.status_all_forgotten)
+                    renderSavedCards()
                 }
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
@@ -173,7 +261,7 @@ class MainActivity : Activity() {
                 getString(R.string.saved_entry, who, where, mark)
             }
         val labels = (entries + getString(R.string.action_forget_all_laptops)).toTypedArray()
-            val dialog = AlertDialog.Builder(this@MainActivity)
+            val dialog = AlertDialog.Builder(this@MainActivity, R.style.HostDialog)
                 .setTitle(R.string.action_saved_laptops)
                 .setItems(labels) { _, which ->
                     if (which == list.size) { confirmForgetAll(list.size); return@setItems }
@@ -202,7 +290,7 @@ class MainActivity : Activity() {
                     hint = getString(R.string.hint_laptop_name_short)
                     setSingleLine(true)
                 }
-                AlertDialog.Builder(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity, R.style.HostDialog)
                     .setTitle(R.string.dlg_rename_title)
                     .setView(edit)
                     .setPositiveButton(R.string.action_save) { _, _ ->
@@ -211,6 +299,7 @@ class MainActivity : Activity() {
                         PairingStore.saveList(this, laptops)
                         if (laptopKey(current) == currentKey) nameInput.setText(name)
                         statusText.text = getString(R.string.status_renamed, laptopName(laptops.laptops.first { laptopKey(it) == currentKey }))
+                        renderSavedCards()
                     }
                     .setNegativeButton(R.string.action_cancel, null)
                     .show()
@@ -222,7 +311,7 @@ class MainActivity : Activity() {
                     statusText.text = getString(R.string.status_pick_saved)
                     return@setOnClickListener
                 }
-                AlertDialog.Builder(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity, R.style.HostDialog)
                     .setTitle(getString(R.string.dlg_delete_title, laptopName(current)))
                     .setMessage(R.string.dlg_delete_msg)
                     .setPositiveButton(R.string.action_delete) { _, _ ->
@@ -238,6 +327,7 @@ class MainActivity : Activity() {
                             showLastLink(null)
                             statusText.text = getString(R.string.status_deleted, laptopName(current))
                         }
+                        renderSavedCards()
                     }
                     .setNegativeButton(R.string.action_cancel, null)
                     .show()
@@ -361,7 +451,7 @@ class MainActivity : Activity() {
                                 val who = if (b.info.hostname.isNotEmpty()) getString(R.string.beacon_hostname_prefix, b.info.hostname) else ""
                                 getString(R.string.beacon_entry, who, b.ip, b.info.hostId.take(8))
                             }.toTypedArray()
-                            AlertDialog.Builder(this@MainActivity)
+                            AlertDialog.Builder(this@MainActivity, R.style.HostDialog)
                                 .setTitle(R.string.dlg_choose_laptop)
                                 .setItems(labels) { _, which -> onDone(list[which]) }
                                 .setOnCancelListener { onDone(null) }
@@ -400,12 +490,27 @@ class MainActivity : Activity() {
         connectButton.setOnClickListener {
             val host = hostInput.text.toString().trim()
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
-            if (host.isEmpty() || port <= 0 || port > 65535) {
-                statusText.text = getString(R.string.status_bad_address_port)
+            val bad = MainForm.connectError(host, port, codeInput.text.toString(), hostIdInput.text.toString())
+            if (bad != MainError.NONE) {
+                val message = getString(
+                    when (bad) {
+                        MainError.HOST, MainError.PORT -> R.string.status_bad_address_port
+                        else -> R.string.status_enter_code_host
+                    }
+                )
+                fail(
+                    when (bad) {
+                        MainError.HOST -> hostInput
+                        MainError.PORT -> portInput
+                        MainError.CODE -> codeInput
+                        else -> hostIdInput
+                    },
+                    message,
+                )
                 return@setOnClickListener
             }
-            if (!validCodeAndHost()) return@setOnClickListener
             saveCurrent()
+            renderSavedCards()
             openSession()
         }
 
@@ -423,17 +528,17 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             if (helperPort !in 1..65535) {
-                statusText.text = getString(R.string.status_bad_helper_port)
+                fail(helperPortInput, getString(R.string.status_bad_helper_port))
                 return@setOnClickListener
             }
             val mac = macInput.text.toString().trim().lowercase()
             if (mac.isNotEmpty() && !isValidMac(mac)) {
-                statusText.text = getString(R.string.status_bad_mac)
+                fail(macInput, getString(R.string.status_bad_mac))
                 return@setOnClickListener
             }
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
             if (port <= 0 || port > 65535) {
-                statusText.text = getString(R.string.status_bad_udp_port)
+                fail(portInput, getString(R.string.status_bad_udp_port))
                 return@setOnClickListener
             }
             saveCurrent()
@@ -557,6 +662,7 @@ class MainActivity : Activity() {
         showWifiNote(isOnWifi())
         // Refresh the last ping and path after a session (#140).
         showLastLink(PairingStore.loadList(this).activeLaptop())
+        refreshSavedCards()
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper()))
@@ -591,12 +697,14 @@ class MainActivity : Activity() {
 
     /** About dialog: version, license note, project link and the help link (#186). */
     private fun showAbout() {
-        val message = getString(R.string.about_version, appVersionName()) + "\n\n" +
-            getString(R.string.about_license) + "\n\n" +
-            getString(R.string.about_project)
-        AlertDialog.Builder(this)
+        val view = layoutInflater.inflate(R.layout.dlg_about, null)
+        view.findViewById<TextView>(R.id.aboutVersion).text =
+            getString(R.string.about_version, appVersionName())
+        view.findViewById<TextView>(R.id.aboutLicense).text = getString(R.string.about_license)
+        view.findViewById<TextView>(R.id.aboutProject).text = getString(R.string.about_project)
+        AlertDialog.Builder(this, R.style.HostDialog)
             .setTitle(R.string.about_title)
-            .setMessage(message)
+            .setView(view)
             .setPositiveButton(R.string.about_button_troubleshooting) { _, _ -> showHelp() }
             .setNeutralButton(R.string.about_button_project) { _, _ ->
                 try {
@@ -610,7 +718,7 @@ class MainActivity : Activity() {
 
     /** In-app help dialog with the troubleshooting text. Text only, no web request (#186). */
     private fun showHelp() {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.HostDialog)
             .setTitle(R.string.help_title)
             .setMessage(R.string.help_text)
             .setPositiveButton(R.string.action_close, null)

@@ -3,15 +3,13 @@ from __future__ import annotations
 
 import hmac
 import queue
-import secrets
-import sys
 from collections import deque
 import socket
 import struct
 import threading
 import time
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
@@ -31,7 +29,7 @@ from .net import format_hostport, open_udp, resolve_host
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import run_power
 from .private_mode import PrivateMode
-from .encoder import H264Encoder
+from .encoder import H264Encoder, contains_idr
 from .injector import Injector, create_injector
 from .inputs import (
     EV_CLOSE,
@@ -992,7 +990,7 @@ class Host:
             data = b"".join(packets)
             self._frame_id += 1
             # Determine keyframe from the encoded bitstream: an IDR NAL (type 5).
-            key = _contains_idr(data)
+            key = contains_idr(data)
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
@@ -1111,22 +1109,3 @@ class Host:
                 "private": self.private_mode.active,
                 "path": self.path,
             }
-
-
-def _contains_idr(annexb: bytes) -> bool:
-    """True if an Annex-B access unit contains an IDR slice (NAL type 5)."""
-    i = annexb.find(b"\x00\x00\x00\x01")
-    while i != -1:
-        if i + 4 < len(annexb):
-            nal_type = annexb[i + 4] & 0x1F
-            if nal_type == 5:
-                return True
-        i = annexb.find(b"\x00\x00\x00\x01", i + 4)
-    i = annexb.find(b"\x00\x00\x01")
-    while i != -1:
-        if i + 3 < len(annexb) and annexb[i + 3] & 0x1F == 5 and (
-            i == 0 or annexb[i - 1] != 0
-        ):
-            return True
-        i = annexb.find(b"\x00\x00\x01", i + 3)
-    return False

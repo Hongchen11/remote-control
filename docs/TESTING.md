@@ -86,7 +86,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_inputs.py` | 29 | Roundtrip for every event type, F13..F24 on KEY, media keys on KEY_EXT, text truncation at 64 bytes, unknown type, short body for each event type raises ValueError, text length check, dedupe in order/duplicates/reorder/old (#139) |
 
-| `test_encoder_capture.py` | 7 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection |
+| `test_encoder_capture.py` | 8 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection, decoder skips P-frames after a loss until the next keyframe |
 
 | `test_injector.py` | 12 | Recorder, factory, X11 keysym -> Windows virtual-key map (F1..F12, F13..F24, media keys #139), non-Windows guard, bad backend, xdotool guard, modifier order and combos (Ctrl+C, Alt+Tab, Shift+Ctrl, Win/F keys) (#59) |
 
@@ -109,7 +109,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_path.py` | 3 | Direct path is preferred with a relay room (relay rendezvous, session data does not go through the relay), relay fallback when the direct path is blocked (path recorded on client and host, relay forwards the datagrams) |
 | `test_idle.py` | 4 | `T_IDLE` payload roundtrip, idle stops host frames and input resumes with a keyframe, the client sends idle after `idle_after_s` and resumes on input, an input packet alone resumes frames when `T_IDLE(0)` is lost |
-| `test_adaptive.py` | 7 | Quality steps match the presets, one step down on high loss, cooldown blocks a quick second step, high RTT steps down, good link steps up after cooldown, average link holds the step, manual step, a lossy loopback link steps the host fps and bitrate down |
+| `test_adaptive.py` | 7 | Quality steps match the presets, one step down on high loss, cooldown blocks a quick second step, high RTT steps down, good link steps up after cooldown, average link holds the step, manual step, a lossy loopback link steps the host fps and bitrate down (video decode off) |
 | `test_wake_helper.py` | 24 | Wake helper (`wake.py`): valid wake starts a stopped host and sends `T_WAKE_ACK` with state started, host already running sends state running without launching, a second wake while the host is still starting sends state starting and does not launch again (then launches after the grace time), each ACK in one session uses a new sequence number (no nonce reuse), wrong code / tampered tag / old or future timestamp dropped without reply, timestamp window edge, retry with the same sealed bytes returns the cached ACK and starts the host once, same nonce with a different plaintext rejected, nonce cache expires after 20 minutes and is bounded to 8192 entries, per-IP rate limit (10 failures in 60 s blocks the IP for 60 s, other IPs still work), rotated code works at once and the old code stops, non-wake and short packets dropped, real UDP loopback request/ACK/retry and silent drop for a bad code, host lock detection, `helper` CLI parser (default port is the saved one), a running helper follows a saved `helper_port` change over real loopback UDP without a restart and the old port stops, explicit-port helper ignores saved changes, helper CLI uses the saved port / explicit port wins / exits 2 when saved port is 0 / rejects a bad port |
 
 
@@ -122,8 +122,9 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_power.py` | 5 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host and host failure status |
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
+| `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 234 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 249 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
@@ -144,7 +145,7 @@ Total: 234 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 
-`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (7 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118). Total 59 JVM tests.
+`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (7 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118) and `MainFormTest.kt` (5 tests) for the main screen checks (pairing code length, host id hex, UDP port range, first bad field for Connect, saved laptop place line), plus `SessionUiTest.kt` (5 tests) for the session screen checks (top bar pill for each session event, sticky modifier toggle, frame gate skips P-frames after a gap until a keyframe), plus `QrUiTest.kt` (4 tests) for the QR scan screen checks (problem messages use the danger color, the scanner keeps looking on the hint and on a wrong code). Total 73 JVM tests.
 
 
 - PBKDF2 master key, HKDF direction keys (exact hex match)
@@ -340,7 +341,7 @@ receive time.
 
 
 
-- Python: installs `agent/requirements.txt`, runs `pytest`, checks the `docs/TESTING.md` test counts and checks docs links (`scripts/check_doc_links.py`).
+- Python: installs `agent/requirements.txt`, runs `pytest`, runs `ruff check .` in `agent/` (rules in `agent/pyproject.toml`), checks the `docs/TESTING.md` test counts and checks docs links (`scripts/check_doc_links.py`).
 - Python (Windows): runs the same `pytest` on `windows-latest`, so the Windows-only code paths (SendInput, clipboard, DXGI) get exercise (#120).
 
 - Android: installs platform 35 and build-tools 35.0.0, then runs

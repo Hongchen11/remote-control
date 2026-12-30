@@ -1,0 +1,46 @@
+package com.example.remotecontrol
+
+/** Connection state shown in the session top bar. */
+enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
+
+/** Session events that change the top bar pill. */
+enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
+
+/** Pure session screen helpers. No Android framework, so JVM tests cover them. */
+object SessionUi {
+    fun pillFor(event: SessionEvent): SessionPill = when (event) {
+        SessionEvent.STARTED -> SessionPill.CONNECTING
+        SessionEvent.CONNECTED -> SessionPill.CONNECTED
+        SessionEvent.RETRY -> SessionPill.RECONNECTING
+        SessionEvent.STOPPED -> SessionPill.OFFLINE
+    }
+
+    /** Sticky modifier state after a tap on a modifier key. */
+    fun toggleModifier(current: Int, bit: Int): Int = current xor bit
+
+    /** True when a modifier bit is on. */
+    fun modifierOn(current: Int, bit: Int): Boolean = (current and bit) != 0
+
+    /**
+     * Decoder gate for the session. A frame gap breaks the reference
+     * frames, so after a gap skip frames until the next keyframe. Do not
+     * give P-frames after a gap to the decoder.
+     */
+    class FrameGate {
+        var waitingKey = false
+            private set
+
+        /** Note a frame gap. The decoder must wait for a keyframe. */
+        fun onGap() {
+            waitingKey = true
+        }
+
+        /** True when a frame with this keyframe flag may go to the decoder. */
+        fun shouldSubmit(keyframe: Boolean): Boolean {
+            if (!waitingKey) return true
+            if (!keyframe) return false
+            waitingKey = false
+            return true
+        }
+    }
+}

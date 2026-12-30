@@ -66,9 +66,13 @@ class SessionActivity : Activity() {
     private lateinit var statsText: TextView
     private lateinit var textInput: EditText
     private lateinit var zoomText: TextView
+    private var zoomShown = 100
     private lateinit var session: RemoteSession
     private var qualityButton: Button? = null
     private var privateButton: Button? = null
+    // Step C: top bar and connection pill.
+    private var sessionTopBar: View? = null
+    private var sessionPill: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -191,6 +195,8 @@ class SessionActivity : Activity() {
         textInput = findViewById(R.id.textInput)
         zoomText = findViewById(R.id.zoomText)
         dragMarker = findViewById(R.id.dragMarker)
+        sessionTopBar = findViewById(R.id.sessionTopBar)
+        sessionPill = findViewById(R.id.sessionPill)
 
         host = intent.getStringExtra("host") ?: ""
         port = intent.getIntExtra("port", 47800)
@@ -199,11 +205,16 @@ class SessionActivity : Activity() {
         relayHost = intent.getStringExtra("relay_host") ?: ""
         relayPort = intent.getIntExtra("relay_port", 0)
         room = intent.getStringExtra("room") ?: ""
-        // #136: load the monitor saved for this laptop.
+        // #136: load the monitor saved for this laptop. Also show its name in the top bar.
+        var laptopLabel = host
         try {
-            monitorIndex = PairingStore.loadList(this).activeLaptop()?.monitor ?: 0
+            val active = PairingStore.loadList(this).activeLaptop()
+            monitorIndex = active?.monitor ?: 0
+            if (active != null) laptopLabel = laptopName(active)
         } catch (_: Exception) {
         }
+        findViewById<TextView>(R.id.sessionName).text =
+            laptopLabel.ifBlank { getString(R.string.app_name) }
 
         // Keep the video centred and letterboxed to the desktop aspect ratio.
         videoContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
@@ -309,7 +320,7 @@ class SessionActivity : Activity() {
             if (!connected) {
                 Toast.makeText(this, R.string.toast_not_connected, Toast.LENGTH_LONG).show()
             } else {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.HostDialog)
                     .setTitle(R.string.dlg_rotate_title)
                     .setMessage(R.string.dlg_rotate_msg)
                     .setPositiveButton(R.string.action_rotate) { _, _ ->
@@ -385,7 +396,7 @@ class SessionActivity : Activity() {
         }
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.HostDialog)
                 .setTitle(R.string.dlg_report_title)
                 .setMessage(session.connectionReport())
                 .setPositiveButton(R.string.action_ok, null)
@@ -402,7 +413,19 @@ class SessionActivity : Activity() {
         textInput.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) mainHandler.removeCallbacks(hideControlsRunnable) else scheduleHideControls()
         }
+        setPill(SessionEvent.STARTED)
         showControls()
+    }
+
+    /** Set the top bar pill text for a session event. */
+    private fun setPill(event: SessionEvent) {
+        val res = when (SessionUi.pillFor(event)) {
+            SessionPill.CONNECTING -> R.string.status_connecting
+            SessionPill.CONNECTED -> R.string.pill_connected
+            SessionPill.RECONNECTING -> R.string.pill_reconnecting
+            SessionPill.OFFLINE -> R.string.pill_offline
+        }
+        sessionPill?.text = getString(res)
     }
 
     /** Copy the session numbers as plain text, to paste into an issue (#56). */
@@ -426,6 +449,7 @@ class SessionActivity : Activity() {
     private fun showControls() {
         controls.visibility = View.VISIBLE
         statsText.visibility = View.VISIBLE
+        sessionTopBar?.visibility = View.VISIBLE
         scheduleHideControls()
     }
 
@@ -438,8 +462,11 @@ class SessionActivity : Activity() {
     private fun hideControls() {
         if (destroyed || textInput.hasFocus()) return
         controls.visibility = View.INVISIBLE
-        // Keep the reconnect message on screen while not connected.
-        if (connected) statsText.visibility = View.INVISIBLE
+        // Keep the reconnect message and the top bar on screen while not connected.
+        if (connected) {
+            statsText.visibility = View.INVISIBLE
+            sessionTopBar?.visibility = View.INVISIBLE
+        }
     }
 
     /** Double tap on the black side strip: show both overlays or hide both. */
@@ -449,6 +476,7 @@ class SessionActivity : Activity() {
             mainHandler.removeCallbacks(hideControlsRunnable)
             controls.visibility = View.INVISIBLE
             statsText.visibility = View.INVISIBLE
+            sessionTopBar?.visibility = View.INVISIBLE
         } else {
             showControls()
         }
@@ -475,7 +503,7 @@ class SessionActivity : Activity() {
         for ((label, bit) in mods) {
             val b = makeRowButton(label)
             b.setOnClickListener {
-                activeModifiers = activeModifiers xor bit
+                activeModifiers = SessionUi.toggleModifier(activeModifiers, bit)
                 updateModifierButtons()
             }
             keyRow.addView(b)
@@ -510,23 +538,19 @@ class SessionActivity : Activity() {
     }
 
     private fun makeRowButton(label: String): Button {
-        val b = Button(this)
+        val b = layoutInflater.inflate(R.layout.item_key, keyRow, false) as Button
         b.text = label
-        b.textSize = 12f
-        b.minWidth = 0
-        b.minimumWidth = 0
-        b.minimumHeight = 0
-        b.setPadding(18, 4, 18, 4)
-        b.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { marginEnd = 4 }
+        b.contentDescription = label
         return b
     }
 
     private fun updateModifierButtons() {
         for ((b, bit) in modifierButtons) {
-            b.alpha = if ((activeModifiers and bit) != 0) 1f else 0.5f
+            val on = SessionUi.modifierOn(activeModifiers, bit)
+            b.setBackgroundResource(if (on) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+            b.setTextColor(getColor(if (on) R.color.rc_on_accent else R.color.rc_text))
+            b.contentDescription = b.text.toString() + " " +
+                getString(if (on) R.string.mod_on else R.string.mod_off)
         }
     }
 
@@ -561,7 +585,7 @@ class SessionActivity : Activity() {
             getString(R.string.power_sleep),
             getString(R.string.power_restart),
         )
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.HostDialog)
             .setTitle(R.string.dlg_power_title)
             .setItems(labels) { _, which ->
                 val action = actions[which]
@@ -571,7 +595,7 @@ class SessionActivity : Activity() {
                     POWER_SLEEP -> getString(R.string.power_warn_sleep)
                     else -> getString(R.string.power_warn_lock)
                 }
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.HostDialog)
                     .setTitle(getString(R.string.dlg_power_confirm, labels[which]))
                     .setMessage(warning)
                     .setPositiveButton(labels[which]) { _, _ ->
@@ -604,6 +628,7 @@ class SessionActivity : Activity() {
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
                 statsText.text = getString(R.string.status_connected, width, height, fps, handshakeMs)
+                setPill(SessionEvent.CONNECTED)
                 showControls()
             }
         }
@@ -684,7 +709,7 @@ class SessionActivity : Activity() {
                         (if (m.primary) getString(R.string.monitor_main) else "") +
                         (if (m.index == current) getString(R.string.monitor_current) else "")
                 }.toTypedArray()
-                AlertDialog.Builder(this@SessionActivity)
+                AlertDialog.Builder(this@SessionActivity, R.style.HostDialog)
                     .setTitle(R.string.dlg_share_screen)
                     .setItems(labels) { _, which ->
                         if (which != current) session.selectMonitor(which)
@@ -705,7 +730,7 @@ class SessionActivity : Activity() {
                     PairingStore.updateCode(this@SessionActivity, key, newCode)
                 } catch (_: Exception) {
                 }
-                AlertDialog.Builder(this@SessionActivity)
+                AlertDialog.Builder(this@SessionActivity, R.style.HostDialog)
                     .setTitle(R.string.dlg_new_code_title)
                     .setMessage(getString(R.string.dlg_new_code_msg, newCode))
                     .setPositiveButton(R.string.action_copy) { _, _ ->
@@ -738,6 +763,7 @@ class SessionActivity : Activity() {
         } catch (_: Exception) {
         }
         stopKeepAlive()
+        setPill(SessionEvent.STOPPED)
         showControls()
         statsText.text = getString(R.string.status_stop_retry, message)
         mainHandler.postDelayed({
@@ -754,6 +780,7 @@ class SessionActivity : Activity() {
         reconnectScheduled = true
         val delayMs = minOf(10_000L, 1000L shl reconnectAttempt.coerceAtMost(3))
         reconnectAttempt++
+        setPill(SessionEvent.RETRY)
         showControls()
         statsText.text = getString(R.string.status_reconnecting_in, message, delayMs / 1000.0)
         mainHandler.postDelayed(reconnectRunnable, delayMs)
@@ -780,6 +807,7 @@ class SessionActivity : Activity() {
             statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
             return
         }
+        setPill(SessionEvent.STARTED)
         statsText.text = getString(R.string.status_reconnecting)
         session.start(surface)
     }
@@ -851,7 +879,10 @@ class SessionActivity : Activity() {
         lp.leftMargin = left
         lp.topMargin = top
         surfaceView.layoutParams = lp
-        zoomText.text = getString(R.string.zoom_percent, (zoom * 100).roundToInt())
+        // CountUp for the zoom percent, the only motion on the session screen.
+        val pct = (zoom * 100).roundToInt()
+        UiMotion.countUp(zoomText, zoomShown, pct, { p -> getString(R.string.zoom_percent, p) })
+        zoomShown = pct
     }
 
     /** Zoom to newZoom keeping the container point (focusX, focusY) fixed. */

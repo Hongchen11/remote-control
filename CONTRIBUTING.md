@@ -8,7 +8,9 @@ Thanks for your interest. Issues and pull requests are welcome.
 2. Run the checks:
 
    ```bash
-   cd agent && python -m pytest -q
+   cd agent
+   python -m pytest -q
+   python -m ruff check .
    cd ../android && ./gradlew testDebugUnitTest assembleDebug
    ```
 
@@ -27,6 +29,8 @@ Thanks for your interest. Issues and pull requests are welcome.
 ## Code style
 
 - Python: standard library where possible, type hints, small functions.
+  Ruff lint rules are in `agent/pyproject.toml` (`pip install ruff`, then
+  `python -m ruff check .` from `agent/`).
 - Kotlin: plain Android framework, no new runtime dependencies without a good
   reason.
 - Comments explain why, not what.

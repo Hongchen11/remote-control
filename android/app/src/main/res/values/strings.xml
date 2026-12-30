@@ -213,4 +213,30 @@
     <string name="about_button_project">Project page</string>
     <string name="help_title">Troubleshooting</string>
     <string name="help_text" formatted="false">No host found?\n- Check the laptop and the phone are on the same network.\n- Check the host agent is running on the laptop.\n- Turn off client isolation (AP isolation) on the router if it is on.\n- Restart the host agent, then search again.\n\nConnection times out or the firewall blocks it?\n- Allow the host agent on private networks in the firewall.\n- Check that no other program uses the agent port.\n- Disconnect any VPN and try again.\n\nPairing code rejected?\n- Type the code shown by the host you want to control.\n- If the code leaked, run: pairing --rotate\n\nVideo is black but input works?\n- A lock screen, another user or a secure desktop prompt can blank the captured screen. Unlock the laptop and reconnect.\n\nHost or helper stops often?\n- See host.log and helper.log in %LOCALAPPDATA%\\RemoteControl on Windows, or ~/.config/remotecontrol on Linux.\n- Keep the laptop awake on AC power and use the watchdog script from the project.\n\nWake from sleep fails?\n- Check the wake helper is running and the phone is on the same Wi-Fi.\n- Wake-on-LAN works from sleep, not from a full shutdown.\n\nWindows firewall keeps asking?\n- Allow the agent on private networks and remove old allow rules.\n\nStill stuck?\nOpen an issue with your OS versions, network details and the exact error. Do not post pairing codes.</string>
+    <string name="wifi_note_short">Not on Wi-Fi</string>
+    <string name="saved_count">%1$d saved</string>
+    <string name="label_laptop_address">Laptop address</string>
+    <string name="label_port">Port</string>
+    <string name="label_pairing_code">Pairing code</string>
+    <string name="label_advanced">ADVANCED</string>
+    <string name="label_host_id">Host id (16 hex characters)</string>
+    <string name="label_laptop_name">Laptop name (optional)</string>
+    <string name="label_tailscale">Tailscale address (optional)</string>
+    <string name="label_relay">Relay address HOST:PORT (optional)</string>
+    <string name="label_room">Room</string>
+    <string name="label_mac">MAC address (optional)</string>
+    <string name="label_helper_port">Helper port</string>
+    <string name="action_show_advanced">Show advanced fields</string>
+    <string name="action_hide_advanced">Hide advanced fields</string>
+    <string name="main_hint">Start the host on the laptop, or scan its QR code</string>
+    <string name="laptop_where_port">%1$s · port %2$d</string>
+    <string name="laptop_where_tailscale">%1$s · Tailscale</string>
+    <string name="laptop_chevron">›</string>
+    <string name="pill_connected">Connected</string>
+    <string name="pill_reconnecting">Reconnecting</string>
+    <string name="pill_offline">Not connected</string>
+    <string name="mod_on">on</string>
+    <string name="mod_off">off</string>
+    <string name="qr_footer">The scanner stops when it finds a code.</string>
+    <string name="cd_qr_back">Close QR code scanning</string>
 </resources>

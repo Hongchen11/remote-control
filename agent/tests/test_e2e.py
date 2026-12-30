@@ -1,12 +1,10 @@
 """End-to-end tests over real loopback UDP sockets."""
 from __future__ import annotations
 
-import time
 
 import pytest
 
 from remotecontrol.client import PhoneClient
-from remotecontrol.host import Host, HostConfig
 from remotecontrol.inputs import (
     KEY_RETURN,
     MOUSE_LEFT,

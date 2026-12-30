@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -18,13 +17,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
-import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.TextView
 
 /**
@@ -51,42 +49,24 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        previewView = SurfaceView(this).apply { contentDescription = getString(R.string.cd_qr_preview) }
-        statusText = TextView(this).apply {
-            text = getString(R.string.qr_scan_hint)
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xB3000000.toInt())
-            textSize = 15f
-            setPadding(16, 16, 16, 16)
-            gravity = Gravity.CENTER
-        }
-        val cancel = Button(this).apply {
-            text = getString(R.string.action_cancel)
-            contentDescription = getString(R.string.cd_qr_cancel)
-            setOnClickListener { finish() }
-        }
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(previewView, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ))
-            addView(statusText, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP,
-            ))
-            addView(cancel, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            ))
-        }
-        setContentView(root)
+        setContentView(R.layout.activity_qr_scan)
+        previewView = findViewById(R.id.qrPreview)
+        statusText = findViewById(R.id.qrStatus)
+        findViewById<View>(R.id.qrBack).setOnClickListener { finish() }
+        findViewById<Button>(R.id.qrCancel).setOnClickListener { finish() }
+        setStatus(QrStatus.HINT, getString(R.string.qr_scan_hint))
         previewView.holder.addCallback(this)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 21)
         }
+    }
+
+    /** Show a status message on the top bar. Problem messages use the danger color. */
+    private fun setStatus(status: QrStatus, message: String) {
+        statusText.text = message
+        statusText.setTextColor(getColor(
+            if (QrUi.isProblem(status)) R.color.rc_danger else R.color.rc_dim
+        ))
     }
 
     override fun onRequestPermissionsResult(
@@ -99,7 +79,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 maybeStartCamera()
             } else {
-                statusText.text = getString(R.string.qr_permission_needed)
+                setStatus(QrStatus.PERMISSION_DENIED, getString(R.string.qr_permission_needed))
                 statusText.postDelayed({ finish() }, 2500)
             }
         }
@@ -156,7 +136,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             openCamera()
         } catch (e: Exception) {
             started = false
-            statusText.text = getString(R.string.qr_camera_open_failed, e.message.orEmpty())
+            setStatus(QrStatus.CAMERA_FAILED, getString(R.string.qr_camera_open_failed, e.message.orEmpty()))
         }
     }
 
@@ -174,7 +154,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (cameraId == null) {
-            statusText.text = getString(R.string.qr_no_back_camera)
+            setStatus(QrStatus.NO_CAMERA, getString(R.string.qr_no_back_camera))
             return
         }
         val id = cameraId
@@ -195,7 +175,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                         runOnUiThread { finishWith(pairing) }
                     } else {
                         runOnUiThread {
-                            if (!isFinishing) statusText.text = getString(R.string.qr_not_pairing)
+                            if (!isFinishing) setStatus(QrStatus.NOT_PAIRING, getString(R.string.qr_not_pairing))
                         }
                     }
                 }
@@ -209,7 +189,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                 try {
                     createSession(camera)
                 } catch (e: Exception) {
-                    runOnUiThread { statusText.text = getString(R.string.qr_session_failed, e.message.orEmpty()) }
+                    runOnUiThread { setStatus(QrStatus.CAMERA_FAILED, getString(R.string.qr_session_failed, e.message.orEmpty())) }
                 }
             }
 
@@ -221,7 +201,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             override fun onError(camera: CameraDevice, error: Int) {
                 camera.close()
                 cameraDevice = null
-                runOnUiThread { statusText.text = getString(R.string.qr_camera_error, error) }
+                runOnUiThread { setStatus(QrStatus.CAMERA_FAILED, getString(R.string.qr_camera_error, error)) }
             }
         }, backgroundHandler)
     }
@@ -247,12 +227,12 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                     request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     session.setRepeatingRequest(request.build(), null, backgroundHandler)
                 } catch (e: Exception) {
-                    runOnUiThread { statusText.text = getString(R.string.qr_preview_failed, e.message.orEmpty()) }
+                    runOnUiThread { setStatus(QrStatus.PREVIEW_FAILED, getString(R.string.qr_preview_failed, e.message.orEmpty())) }
                 }
             }
 
             override fun onConfigureFailed(session: CameraCaptureSession) {
-                runOnUiThread { statusText.text = getString(R.string.qr_preview_start_failed) }
+                runOnUiThread { setStatus(QrStatus.PREVIEW_FAILED, getString(R.string.qr_preview_start_failed)) }
             }
         }, backgroundHandler)
     }

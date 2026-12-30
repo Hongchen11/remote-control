@@ -14,7 +14,6 @@ from remotecontrol.inputs import (
     MOD_CTRL,
     MOD_SHIFT,
     MOD_SUPER,
-    MOUSE_LEFT,
     InputEvent,
 )
 from remotecontrol.injector import (

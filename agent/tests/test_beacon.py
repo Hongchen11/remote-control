@@ -291,7 +291,6 @@ def test_pairing_cli_saves_helper_port(tmp_path, monkeypatch, capsys):
     info = shown()
     assert info["helper_port"] == 0 and info["mac"] == FAKE_MAC
     # Bad values are rejected and nothing is saved.
-    out = capsys.readouterr().out
     assert cmd_pairing(build_parser().parse_args(["pairing", "--helper-port", "70000"])) == 2
     assert "--helper-port must be 0..65535" in capsys.readouterr().out
     assert (

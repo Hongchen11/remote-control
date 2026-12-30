@@ -139,6 +139,11 @@ def main(argv=None) -> int:
     if nodes.get("portInput", {}).get("text") != str(args.port):
         fill(adb, "portInput", str(args.port))
     fill(adb, "codeInput", args.code)
+    # The advanced fields (host id, MAC, helper port) start folded. Open them first.
+    nodes = adb.dump()
+    tx, ty = bounds_center(nodes["advancedToggle"]["bounds"])
+    adb.tap(tx, ty)
+    time.sleep(1.5)
     fill(adb, "hostIdInput", args.host_id)
 
     # Hide the keyboard. If it is already hidden, BACK would leave the app, so

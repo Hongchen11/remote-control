@@ -8,16 +8,14 @@ from __future__ import annotations
 import hmac
 import secrets
 import socket
-import sys
 import struct
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Dict,List, Optional
 
 from .crypto import (
     DIR_C2H,
     DIR_H2C,
-    ReplayError,
     derive_master_key,
     derive_relay_key,
     relay_room_auth,
@@ -374,6 +372,8 @@ class PhoneClient:
             lost = frame.frame_id - self._last_frame_id - 1
             self.stats.frames_dropped += lost
             self._adapt_lost += lost
+            if self.decoder is not None:
+                self.decoder.mark_loss()
             if not frame.keyframe:
                 self._request_keyframe()
         elif self._last_frame_id >= 0 and frame.frame_id <= self._last_frame_id:
@@ -394,6 +394,7 @@ class PhoneClient:
             images = self.decoder.decode(frame.data)
         except Exception:
             self.decode_errors += 1
+            self.decoder.mark_loss()
             self._request_keyframe()
             return
         t1 = time.monotonic_ns()
