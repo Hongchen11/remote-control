@@ -448,6 +448,11 @@ class RemoteSession(
             path = "direct"
         }
         android.util.Log.i("RemoteSession", "path=$path")
+        val codecName = if (videoCodec == CODEC_HEVC) "hevc" else "h264"
+        android.util.Log.i(
+            "RemoteSession",
+            "codec=$codecName capsFlags=0x${(caps?.flags ?: 0).toString(16)}",
+        )
         return Handshake.OK
     }
 
@@ -534,11 +539,19 @@ class RemoteSession(
         when (pkt.type) {
             T_VIDEO, T_VIDEO_FEC -> {
                 lastVideoNs = System.nanoTime()
+                val beforeRecovered = reassembler.recovered
                 val frame = try {
                     reassembler.add(pkt, payload)
                 } catch (_: Exception) {
                     null
                 } ?: return
+                if (reassembler.recovered > beforeRecovered) {
+                    android.util.Log.i(
+                        "RemoteSession",
+                        "FEC rebuilt a lost fragment for frame ${frame.frameId} " +
+                            "(total ${reassembler.recovered})",
+                    )
+                }
                 onFrame(frame)
             }
             T_INPUT_ACK -> if (payload.size >= 4) {
@@ -646,6 +659,13 @@ class RemoteSession(
         }
         lastRenderedNs = t1
         framesReceived += 1
+        if (framesReceived == 1) {
+            android.util.Log.i(
+                "RemoteSession",
+                "first frame rendered decoder=${decoder?.mime ?: "?"} " +
+                    "size=${frame.width}x${frame.height} key=${frame.keyframe}",
+            )
+        }
         statsFrames += 1
         statsBytes += frame.data.size
         if (clockOffsetNs != Long.MIN_VALUE) {

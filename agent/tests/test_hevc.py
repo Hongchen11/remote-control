@@ -72,10 +72,10 @@ def test_pick_codec_and_host_codecs_for():
     assert host_codecs_for("libx264") == (CODEC_H264,)
 
 
-def _host():
+def _host(verbose=False):
     return Host(HostConfig(
         port=0, width=640, height=360, fps=30, bitrate=1_000_000,
-        capture="synthetic", injector="recording", verbose=False, encoder="auto",
+        capture="synthetic", injector="recording", verbose=verbose, encoder="auto",
     ))
 
 
@@ -85,8 +85,8 @@ def _run_seconds(c, seconds=0.6):
         c.poll(0.05)
 
 
-def test_python_phone_gets_hevc():
-    h = _host()
+def test_python_phone_gets_hevc(capsys):
+    h = _host(verbose=True)
     c = None
     try:
         h.start()
@@ -99,6 +99,11 @@ def test_python_phone_gets_hevc():
         assert c.decode_errors == 0
         assert c.stats.frames_received > 0
         assert c.stats.keyframes_received >= 1
+        out = capsys.readouterr().out
+        assert "client HELLO caps: flags=0x13 codecs=h264,hevc" in out
+        assert "session codec: hevc (libx265), FEC on" in out or (
+            "session codec: hevc (" in out and "), FEC on" in out
+        )
     finally:
         if c is not None:
             c.close()
