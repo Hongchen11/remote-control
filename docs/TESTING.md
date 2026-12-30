@@ -93,6 +93,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_monitor.py` | 12 | `--monitor` (#64) with a fake `mss` and a fake `dxcam` of two monitors: the number reaches the capture, a number that does not exist is an error, the pointer lands on the shared monitor, the SendInput position comes back to the same pixel, the host option |
 
 | `test_relay.py` | 7 | Register/join address exchange, forwarding both directions, unknown room error |
+| `test_relay_e2e.py` | 3 | Relay path end to end (#198): host and client stream frames and input through the relay, wrong room and wrong pairing code are rejected, host `--relay` / `--room` flags parse |
 
 | `test_e2e.py` | 7 | Handshake + 2 s stream latency budget, input injection and cursor echo, unknown and short input ignored (#139), wrong code rejected, loss recovery via dropping proxy, reconnect with a new session without closing the old one cleanly, clean close stops the host |
 
@@ -122,7 +123,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 227 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 230 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
@@ -143,7 +144,7 @@ Total: 227 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 
-`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (6 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118). Total 58 JVM tests.
+`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (7 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118). Total 59 JVM tests.
 
 
 - PBKDF2 master key, HKDF direction keys (exact hex match)
@@ -340,6 +341,7 @@ receive time.
 
 
 - Python: installs `agent/requirements.txt` and runs `pytest`.
+- Python (Windows): runs the same `pytest` on `windows-latest`, so the Windows-only code paths (SendInput, clipboard, DXGI) get exercise (#120).
 
 - Android: installs platform 35 and build-tools 35.0.0, then runs
 
