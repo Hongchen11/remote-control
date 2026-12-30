@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
 EV_MOUSE_MOVE = 1
 EV_MOUSE_BUTTON = 2

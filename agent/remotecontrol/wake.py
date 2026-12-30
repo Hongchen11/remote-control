@@ -46,6 +46,7 @@ from .protocol import (
     HEADER_SIZE,
     T_WAKE,
     T_WAKE_ACK,
+    WAKE_HELPER_PORT,
     WAKE_STATE_RUNNING,
     WAKE_STATE_STARTED,
     WAKE_STATE_STARTING,

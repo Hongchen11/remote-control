@@ -41,6 +41,7 @@ from remotecontrol.protocol import (  # noqa: E402
     pack_power,
     pack_power_result,
     pack_monitors_result,
+    unpack_monitors_result,
     pack_wake,
     pack_wake_ack,
 )

@@ -27,7 +27,7 @@ import sys
 from abc import ABC, abstractmethod
 from typing import Optional
 
-from .protocol import CLIPBOARD_MAX_BYTES
+from .protocol import CLIPBOARD_MAX_BYTES, truncate_utf8
 
 
 class ClipboardError(RuntimeError):

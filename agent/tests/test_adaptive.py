@@ -6,7 +6,7 @@ import time
 from remotecontrol.adaptive import QUALITY_STEPS, AdaptiveBitrate
 from remotecontrol.client import PhoneClient
 
-from .helpers import LossyProxy, make_host
+from .helpers import LossyProxy, make_host, wait_until
 
 
 def test_steps_match_quality_presets():

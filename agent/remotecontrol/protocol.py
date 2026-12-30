@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .crypto import SessionCipher, WakeCipher
+from .crypto import DIR_C2H, DIR_H2C, ReplayError, SessionCipher, WakeCipher
 
 PROTO_VERSION = 1
 HEADER_FMT = "<BBHIIIHH"

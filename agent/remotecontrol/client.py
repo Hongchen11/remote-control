@@ -8,19 +8,21 @@ from __future__ import annotations
 import hmac
 import secrets
 import socket
+import sys
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Dict,List, Optional
 
 from .crypto import (
     DIR_C2H,
     DIR_H2C,
+    ReplayError,
     derive_master_key,
     derive_relay_key,
     relay_room_auth,
 )
-from .encoder import H264Decoder
+from .encoder import H264Decoder, is_hevc_name
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
@@ -57,6 +59,7 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
+    negotiate_caps,
     pack_hello,
     pick_codec,
     pack_idle,

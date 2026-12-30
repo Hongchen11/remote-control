@@ -5,6 +5,7 @@ import os
 
 from remotecontrol.crypto import DIR_C2H, derive_master_key, new_host_id
 from remotecontrol.protocol import (
+    CAP_FEC,
     T_VIDEO,
     T_VIDEO_FEC,
     FrameReassembler,

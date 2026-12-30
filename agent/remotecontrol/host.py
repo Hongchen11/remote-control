@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import hmac
 import queue
+import secrets
+import sys
 from collections import deque
 import socket
 import struct
 import threading
 import time
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors

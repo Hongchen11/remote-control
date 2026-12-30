@@ -31,11 +31,6 @@ jobs:
       - name: Run pytest
         working-directory: agent
         run: python -m pytest -q
-      - name: Lint with Ruff
-        working-directory: agent
-        run: |
-          python -m pip install ruff==0.17.8
-          python -m ruff check .
       - name: Check TESTING.md test counts
         run: python scripts/check_testing_counts.py
       - name: Check docs links

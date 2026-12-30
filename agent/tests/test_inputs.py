@@ -4,7 +4,13 @@ from __future__ import annotations
 import pytest
 
 from remotecontrol.inputs import (
+    EV_CLOSE,
     EV_KEY,
+    EV_KEY_EXT,
+    EV_MOUSE_BUTTON,
+    EV_MOUSE_MOVE,
+    EV_TEXT,
+    EV_WHEEL,
     KEY_F13,
     KEY_MEDIA_PLAY_PAUSE,
     KEY_MEDIA_VOLUME_UP,
