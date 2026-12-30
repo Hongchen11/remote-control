@@ -341,6 +341,7 @@ receive time.
 
 
 - Python: installs `agent/requirements.txt` and runs `pytest`.
+- Python (Windows): runs the same `pytest` on `windows-latest`, so the Windows-only code paths (SendInput, clipboard, DXGI) get exercise (#120).
 
 - Android: installs platform 35 and build-tools 35.0.0, then runs
 
