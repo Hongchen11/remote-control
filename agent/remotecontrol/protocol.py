@@ -37,6 +37,7 @@ T_PING = 0x13
 T_PONG = 0x14
 T_STATS = 0x15
 T_QUALITY = 0x16  # client -> host: <HI (fps, bitrate bits/s)
+T_VIDEO_FEC = 0x17  # host -> client: video parity fragment (only if CAP_FEC)
 T_HELLO_REJECT = 0x17  # host -> phone: plaintext header only, HELLO did not open
 T_ROTATE_CODE = 0x22  # phone -> host: request a new pairing code (empty payload)
 T_ROTATE_CODE_RESULT = 0x23  # host -> phone: <utf8 new code>
@@ -167,8 +168,143 @@ FRAME_FLAG_KEY = 0x01
 # Default UDP payload budget. Below typical 1500 byte MTU to avoid IP fragments.
 DEFAULT_MTU = 1200
 
-# HELLO payload: host_id (8 bytes)
-HELLO_FMT = "<8s"
+# Capabilities (HELLO / HELLO_ACK). The v1 handshake payload is one version
+# byte (b"\x01"). A sender may append a capability block after it. HELLO_ACK
+# keeps its 7-byte screen block and may append the capabilities both sides
+# share. An old peer sends or reads the short form and gets no capabilities.
+CAPS_VERSION = 1
+CAPS_HEAD_FMT = "<BIB"  # caps_version, flags u32, codec_count u8
+CAPS_HEAD_SIZE = struct.calcsize(CAPS_HEAD_FMT)
+CAPS_MAX_CODECS = 8
+
+# Capability flags.
+CAP_FEEDBACK = 0x01
+CAP_REJECT_REASON = 0x02
+CAP_AUDIO = 0x04
+CAP_FILE_TRANSFER = 0x08
+CAP_FEC = 0x10
+
+# Codec ids, in the order of the codec list in the capability block.
+CODEC_H264 = 1
+CODEC_HEVC = 2
+
+# HELLO_REJECT reason byte, sent in plaintext after the 20-byte header.
+REJECT_BAD_CODE = 1
+REJECT_BUSY = 2
+REJECT_APPROVAL = 3
+REJECT_OLD_VERSION = 4
+
+
+def pack_caps(flags: int, codecs=(CODEC_H264,)) -> bytes:
+    """Capability block: <u8 version, u32 flags, u8 codec count, codecs>."""
+    codecs = tuple(codecs)[:CAPS_MAX_CODECS]
+    out = bytearray(
+        struct.pack(CAPS_HEAD_FMT, CAPS_VERSION, flags & 0xFFFFFFFF, len(codecs))
+    )
+    out += bytes(codecs)
+    return bytes(out)
+
+
+def unpack_caps(data: bytes):
+    """Return (flags, codecs) from a capability block, or None when malformed."""
+    if len(data) < CAPS_HEAD_SIZE:
+        return None
+    version, flags, count = struct.unpack_from(CAPS_HEAD_FMT, data, 0)
+    if version != CAPS_VERSION or count > CAPS_MAX_CODECS:
+        return None
+    if len(data) < CAPS_HEAD_SIZE + count:
+        return None
+    return flags, tuple(data[CAPS_HEAD_SIZE:CAPS_HEAD_SIZE + count])
+
+
+def pack_hello(flags: int = CAP_FEEDBACK | CAP_REJECT_REASON,
+               codecs=(CODEC_H264,)) -> bytes:
+    """HELLO payload: protocol version byte + capability block."""
+    return bytes([PROTO_VERSION]) + pack_caps(flags, codecs)
+
+
+def parse_hello(payload: bytes):
+    """Return (version, caps) for a HELLO payload. caps is None for an old phone."""
+    if not payload:
+        return 0, None
+    return payload[0], unpack_caps(payload[1:])
+
+
+def negotiate_caps(client_caps, host_flags: int, host_codecs):
+    """Capabilities both sides support, or None when the phone sent none."""
+    if client_caps is None:
+        return None
+    flags, codecs = client_caps
+    return flags & host_flags, tuple(c for c in codecs if c in host_codecs)
+
+
+def pick_codec(caps) -> int:
+    """Video codec for a session. HEVC when both sides list it, else H.264."""
+    if caps is None:
+        return CODEC_H264
+    codecs = caps[1] if len(caps) > 1 else ()
+    return CODEC_HEVC if CODEC_HEVC in codecs else CODEC_H264
+
+
+def pack_hello_ack(width: int, height: int, fps: int, caps=None) -> bytes:
+    """HELLO_ACK payload: screen block + optional chosen capabilities."""
+    out = struct.pack("<HHHB", width, height, fps, 0)
+    if caps is not None:
+        out += pack_caps(caps[0], caps[1])
+    return out
+
+
+def unpack_hello_ack(payload: bytes):
+    """Return (width, height, fps, caps). caps is None for an old host."""
+    if len(payload) < 7:
+        raise ProtocolError("short hello ack")
+    width, height, fps, _reserved = struct.unpack_from("<HHHB", payload, 0)
+    caps = unpack_caps(payload[7:]) if len(payload) > 7 else None
+    return width, height, fps, caps
+
+
+def pack_reject_reason(reason: int) -> bytes:
+    """HELLO_REJECT payload: one reason byte, after the plaintext header."""
+    if reason not in (REJECT_BAD_CODE, REJECT_BUSY, REJECT_APPROVAL, REJECT_OLD_VERSION):
+        raise ValueError(f"unknown reject reason {reason}")
+    return bytes([reason])
+
+
+def parse_reject_reason(datagram: bytes):
+    """Reason byte from a plaintext HELLO_REJECT datagram, or None."""
+    if len(datagram) <= HEADER_SIZE:
+        return None
+    return datagram[HEADER_SIZE]
+
+
+# Feedback packet (T_STATS): phone -> host every 250 ms while connected.
+# frames_received u32, frames_lost u32, jitter_us u32, decode_us u32,
+# rtt_us u32, requested_bitrate u32. A requested_bitrate of 0 means no request.
+STATS_FMT = "<IIIIII"
+STATS_SIZE = struct.calcsize(STATS_FMT)
+STATS_BITRATE_MIN = 200_000
+STATS_BITRATE_MAX = 20_000_000
+
+
+def pack_stats(frames_received: int, frames_lost: int, jitter_us: int,
+               decode_us: int, rtt_us: int, requested_bitrate: int) -> bytes:
+    """T_STATS payload: window counters and the bitrate the phone asks for."""
+    return struct.pack(
+        STATS_FMT,
+        max(0, int(frames_received)),
+        max(0, int(frames_lost)),
+        max(0, int(jitter_us)),
+        max(0, int(decode_us)),
+        max(0, int(rtt_us)),
+        max(0, int(requested_bitrate)),
+    )
+
+
+def unpack_stats(payload: bytes):
+    """Return the six T_STATS fields. Raises ProtocolError if the payload is short."""
+    if len(payload) < STATS_SIZE:
+        raise ProtocolError("short stats packet")
+    return struct.unpack_from(STATS_FMT, payload, 0)
 
 PING_FMT = "<QQ"  # client send time ns, echo
 
@@ -341,8 +477,15 @@ def fragment_frame(
     height: int,
     keyframe: bool,
     mtu: int = DEFAULT_MTU,
+    fec: bool = False,
 ) -> List[bytes]:
-    """Split one encoded frame into encrypted datagrams."""
+    """Split one encoded frame into encrypted datagrams.
+
+    With fec=True (the phone sent CAP_FEC) and more than one fragment, two
+    extra datagrams go out: the last fragment again (new seq, so it is not a
+    replay), and one parity datagram T_VIDEO_FEC with the XOR of all chunks.
+    Any single lost fragment can then be rebuilt by the phone (#135).
+    """
     chunk_max = max_chunk_size(mtu)
     chunks = [data[i : i + chunk_max] for i in range(0, len(data), chunk_max)] or [b""]
     count = len(chunks)
@@ -357,6 +500,32 @@ def fragment_frame(
                 payload,
                 frame_id=frame_id,
                 frag_index=index,
+                frag_count=count,
+                flags=flags,
+            )
+        )
+    if fec and count > 1:
+        out.append(
+            channel.seal(
+                T_VIDEO,
+                meta + chunks[-1],
+                frame_id=frame_id,
+                frag_index=count - 1,
+                frag_count=count,
+                flags=flags,
+            )
+        )
+        size = max(len(c) for c in chunks)
+        acc = 0
+        for c in chunks:
+            acc ^= int.from_bytes(c.ljust(size, b"\0"), "big")
+        parity_payload = meta + struct.pack("<I", len(data)) + acc.to_bytes(size, "big")
+        out.append(
+            channel.seal(
+                T_VIDEO_FEC,
+                parity_payload,
+                frame_id=frame_id,
+                frag_index=0,
                 frag_count=count,
                 flags=flags,
             )
@@ -457,6 +626,8 @@ class _Pending:
     meta: Tuple[int, int, int, int, bool]
     chunks: Dict[int, bytes] = field(default_factory=dict)
     first_ns: int = 0
+    parity: Optional[bytes] = None
+    total_len: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.first_ns = time.monotonic_ns()
@@ -469,9 +640,10 @@ class FrameReassembler:
         self.max_pending = max_pending
         self.frames: Dict[int, _Pending] = {}
         self.latest_done = -1
+        self.recovered = 0
 
     def add(self, pkt: Packet, payload: bytes) -> Optional[CompletedFrame]:
-        if pkt.type != T_VIDEO:
+        if pkt.type not in (T_VIDEO, T_VIDEO_FEC):
             return None
         if len(payload) < META_SIZE:
             raise ProtocolError("short video payload")
@@ -497,9 +669,35 @@ class FrameReassembler:
         elif pending.frag_count != pkt.frag_count:
             raise ProtocolError("fragment count mismatch")
 
-        pending.chunks[pkt.frag_index] = payload[META_SIZE:]
+        if pkt.type == T_VIDEO_FEC:
+            body = payload[META_SIZE:]
+            if len(body) < 4:
+                raise ProtocolError("short parity payload")
+            pending.total_len = struct.unpack_from("<I", body, 0)[0]
+            pending.parity = body[4:]
+        else:
+            pending.chunks[pkt.frag_index] = payload[META_SIZE:]
         if len(pending.chunks) < pending.frag_count:
-            return None
+            missing = [i for i in range(pending.frag_count) if i not in pending.chunks]
+            if not (
+                len(missing) == 1
+                and pending.parity is not None
+                and pending.total_len is not None
+            ):
+                return None
+            # One fragment is missing and the parity datagram arrived: rebuild
+            # it from the parity XOR and the fragments we have.
+            size = len(pending.parity)
+            acc = int.from_bytes(pending.parity, "big")
+            for c in pending.chunks.values():
+                acc ^= int.from_bytes(c.ljust(size, b"\0"), "big")
+            rebuilt = acc.to_bytes(size, "big")
+            known = sum(len(c) for c in pending.chunks.values())
+            want = pending.total_len - known
+            if want < 0 or want > size:
+                return None
+            pending.chunks[missing[0]] = rebuilt[:want]
+            self.recovered += 1
 
         ordered = [pending.chunks[i] for i in range(pending.frag_count)]
         data = b"".join(ordered)

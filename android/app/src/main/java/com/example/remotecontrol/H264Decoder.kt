@@ -1,13 +1,33 @@
 package com.example.remotecontrol
 
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.view.Surface
 
+/** MediaCodec MIME types for the two video codecs (plain strings: JVM tests can read them). */
+const val MIME_VIDEO_H264 = "video/avc"
+const val MIME_VIDEO_HEVC = "video/hevc"
+
+fun videoMime(codec: Int): String =
+    if (codec == CODEC_HEVC) MIME_VIDEO_HEVC else MIME_VIDEO_H264
+
+/** True when this phone has an HEVC decoder. Never throws. */
+fun decoderSupportsHevc(): Boolean = try {
+    val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+    list.codecInfos.any { info ->
+        !info.isEncoder && info.supportedTypes.any {
+            it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)
+        }
+    }
+} catch (_: Throwable) {
+    false
+}
+
 /**
- * Hardware H.264 decoder that renders straight into a Surface.
+ * Hardware H.264 or HEVC decoder that renders straight into a Surface.
  *
  * Low-latency choices:
  *  - KEY_LOW_LATENCY before configure() on API 30+, plus the runtime
@@ -16,14 +36,20 @@ import android.view.Surface
  *  - no app-side frame queue: one access unit in, outputs drained at once.
  *  - SurfaceView (not TextureView) so the frame is not copied by the view.
  */
-class H264Decoder(private val surface: Surface, width: Int, height: Int) {
+class H264Decoder(
+    private val surface: Surface,
+    width: Int,
+    height: Int,
+    val videoCodec: Int = CODEC_H264,
+) {
+    val mime: String = videoMime(videoCodec)
     var codec: MediaCodec = createCodec(width, height)
         private set
     private val info = MediaCodec.BufferInfo()
 
     private fun createCodec(width: Int, height: Int): MediaCodec {
-        val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        val c = MediaCodec.createDecoderByType(mime)
+        val fmt = MediaFormat.createVideoFormat(mime, width, height)
         fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
@@ -36,7 +62,7 @@ class H264Decoder(private val surface: Surface, width: Int, height: Int) {
                 c.reset()
             } catch (_: Exception) {
             }
-            val plain = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+            val plain = MediaFormat.createVideoFormat(mime, width, height)
             plain.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
             c.configure(plain, surface, null, 0)
         }

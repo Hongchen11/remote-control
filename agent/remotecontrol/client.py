@@ -24,6 +24,11 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
+    CAP_FEEDBACK,
+    CAP_FEC,
+    CAP_REJECT_REASON,
+    CODEC_H264,
+    CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -32,6 +37,7 @@ from .protocol import (
     T_CURSOR,
     T_HELLO,
     T_HELLO_ACK,
+    T_HELLO_REJECT,
     T_IDLE,
     T_INPUT,
     T_INPUT_ACK,
@@ -51,7 +57,12 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
+    pack_hello,
+    pick_codec,
     pack_idle,
+    pack_stats,
+    parse_reject_reason,
+    unpack_hello_ack,
     pack_power,
     unpack_clipboard_data,
     unpack_power_result,
@@ -62,7 +73,13 @@ from .net import open_udp, resolve_host
 from .relay import encode_control, parse_control
 from .stats import SessionStats
 
-HELLO_ACK_FMT = "<HHHB"
+# Capabilities the reference phone advertises in HELLO.
+# CAP_FEC: the phone can rebuild one lost video fragment from the host's
+# repeat and parity datagrams (#135).
+CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
+# The Python phone can decode HEVC too. Phones that cannot (Android today)
+# send H.264 only and the host keeps H.264 for them.
+CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
 
 INPUT_RESEND_MS = 30.0
 INPUT_MAX_ATTEMPTS = 6
@@ -139,6 +156,9 @@ class PhoneClient:
         self.h2c = SecureChannel(self.master, self.session, DIR_H2C)
         self.info = ClientInfo()
         self.connected = False
+        self.caps = None  # negotiated capabilities from HELLO_ACK
+        self.rejected = False
+        self.reject_reason = None
         self.reassembler = FrameReassembler()
         self.decoder: Optional[H264Decoder] = H264Decoder() if decode else None
 
@@ -154,6 +174,18 @@ class PhoneClient:
         self.cursor_updates = 0
         self.clipboard_replies: List[tuple] = []
         self.last_pong_rtt_ms = 0.0
+        # Feedback to the host (T_STATS) once per feedback_period_s.
+        self.feedback_period_s = 0.25
+        self.feedback_sent = 0
+        self.requested_bitrate = 0
+        self._fb_last_ns = 0
+        self._fb_frames = 0
+        self._fb_lost = 0
+        self._fb_jitter_us_sum = 0
+        self._fb_jitter_n = 0
+        self._fb_decode_us_sum = 0
+        self._fb_decode_n = 0
+        self._last_net_us = None
         self.latest_frame = None
         self.rotated_code = None
         # Power action replies (#50): [(action, status), ...].
@@ -171,7 +203,15 @@ class PhoneClient:
             return False
         if pkt.type != T_HELLO_ACK or len(payload) < 7:
             return False
-        w, h, fps, _ = struct.unpack_from(HELLO_ACK_FMT, payload, 0)
+        w, h, fps, caps = unpack_hello_ack(payload)
+        self.caps = caps
+        chosen = pick_codec(caps)
+        self.video_codec = chosen
+        if self.decoder is not None and self.decoder.codec_name != (
+            "hevc" if chosen == CODEC_HEVC else "h264"
+        ):
+            self.decoder.close()
+            self.decoder = H264Decoder(codec="hevc" if chosen == CODEC_HEVC else "h264")
         self.info = ClientInfo(
             width=w, height=h, fps=fps,
             handshake_ms=(time.monotonic_ns() - t0) / 1e6,
@@ -236,6 +276,12 @@ class PhoneClient:
                 return False
             if addr != target:
                 continue
+            if len(data) >= HEADER_SIZE:
+                plain = unpack_header(data)
+                if plain.type == T_HELLO_REJECT and plain.session == self.session:
+                    self.rejected = True
+                    self.reject_reason = parse_reject_reason(data)
+                    return False
             if self._open_hello_ack(data, t0):
                 return True
 
@@ -249,7 +295,7 @@ class PhoneClient:
         """
         t0 = time.monotonic_ns()
         deadline = time.monotonic() + timeout_s
-        hello = self.c2h.seal(T_HELLO, b"\x01")
+        hello = self.c2h.seal(T_HELLO, pack_hello(CLIENT_CAPS_FLAGS, CLIENT_CODECS))
         if self.relay_addr is not None and self.room:
             self._join_relay(min(deadline, time.monotonic() + 1.0))
         direct = self.direct_addr or self.relay_host_addr
@@ -261,6 +307,8 @@ class PhoneClient:
                 self.host_addr = direct
                 self.path = "direct"
                 return True
+            if self.rejected:
+                return False
         if self.relay_addr is not None:
             if self._hello_on_path(hello, self.relay_addr, t0, deadline):
                 self.host_addr = self.relay_addr
@@ -315,6 +363,7 @@ class PhoneClient:
 
     def set_quality(self, fps: int, bitrate: int) -> None:
         """Ask the host for a new video fps and bitrate (bits/s)."""
+        self.requested_bitrate = int(bitrate)
         if self.adaptive is not None:
             for i, step in enumerate(QUALITY_STEPS):
                 if step == (fps, bitrate):
@@ -372,6 +421,7 @@ class PhoneClient:
             lost = frame.frame_id - self._last_frame_id - 1
             self.stats.frames_dropped += lost
             self._adapt_lost += lost
+            self._fb_lost += lost
             if self.decoder is not None:
                 self.decoder.mark_loss()
             if not frame.keyframe:
@@ -380,6 +430,13 @@ class PhoneClient:
             return
         self._last_frame_id = frame.frame_id
         self._adapt_received += 1
+        self._fb_frames += 1
+        # Jitter: how much the capture-to-receive time changes per frame.
+        net_us = max(0, recv_ns - frame.capture_ns) // 1000
+        if self._last_net_us is not None:
+            self._fb_jitter_us_sum += abs(net_us - self._last_net_us)
+            self._fb_jitter_n += 1
+        self._last_net_us = net_us
         self.stats.net_ms.add((recv_ns - frame.capture_ns) / 1e6)
         self.stats.host_encode_ms.add((frame.encode_ns - frame.capture_ns) / 1e6)
         if frame.keyframe:
@@ -399,6 +456,8 @@ class PhoneClient:
             return
         t1 = time.monotonic_ns()
         self.stats.decode_ms.add((t1 - t0) / 1e6)
+        self._fb_decode_us_sum += (t1 - t0) // 1000
+        self._fb_decode_n += 1
         if not images:
             # Needs a keyframe (e.g. joined mid-stream).
             if not frame.keyframe:
@@ -478,6 +537,7 @@ class PhoneClient:
         self._pump_input()
         self._maybe_send_idle()
         self._maybe_adapt()
+        self._maybe_send_feedback()
 
     def _maybe_send_idle(self) -> None:
         if self.idle_after_s <= 0 or self.idle or not self.connected:
@@ -498,6 +558,38 @@ class PhoneClient:
         self._adapt_lost = 0
         if new is not None:
             self.set_quality(*new)
+
+    def _maybe_send_feedback(self) -> None:
+        """Send T_STATS when the host agreed to CAP_FEEDBACK and a window passed."""
+        if not self.connected or self.host_addr is None:
+            return
+        if self.caps is None or not (self.caps[0] & CAP_FEEDBACK):
+            return
+        now = time.monotonic_ns()
+        if self._fb_last_ns and now - self._fb_last_ns < int(self.feedback_period_s * 1e9):
+            return
+        self._fb_last_ns = now
+        self.send_feedback()
+
+    def send_feedback(self) -> None:
+        """Send one T_STATS packet with the counters of the current window."""
+        if self.host_addr is None:
+            return
+        jitter_us = self._fb_jitter_us_sum // self._fb_jitter_n if self._fb_jitter_n else 0
+        decode_us = self._fb_decode_us_sum // self._fb_decode_n if self._fb_decode_n else 0
+        rtt_us = int(self.last_pong_rtt_ms * 1000)
+        payload = pack_stats(
+            self._fb_frames, self._fb_lost, jitter_us, decode_us,
+            rtt_us, self.requested_bitrate,
+        )
+        self.sock.sendto(self.c2h.seal(T_STATS, payload), self.host_addr)
+        self.feedback_sent += 1
+        self._fb_frames = 0
+        self._fb_lost = 0
+        self._fb_jitter_us_sum = 0
+        self._fb_jitter_n = 0
+        self._fb_decode_us_sum = 0
+        self._fb_decode_n = 0
 
     def run(
         self,

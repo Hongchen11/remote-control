@@ -43,14 +43,15 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x02 | INPUT | phone -> host | `<u32 input_seq, u8 event_type, fields>` |
 | 0x03 | CURSOR | host -> phone | `<u16 x, u16 y, u8 visible>` normalized 0..65535 |
 | 0x04 | INPUT_ACK | host -> phone | `<u32 input_seq>` |
-| 0x10 | HELLO | phone -> host | `b"\x01"` |
-| 0x11 | HELLO_ACK | host -> phone | `<u16 width, u16 height, u16 fps, u8 reserved>` |
+| 0x10 | HELLO | phone -> host | `b"\x01"` + optional capability block (see below) |
+| 0x11 | HELLO_ACK | host -> phone | `<u16 width, u16 height, u16 fps, u8 reserved>` + optional capability block |
 | 0x12 | KEYFRAME_REQ | phone -> host | empty |
 | 0x13 | PING | phone -> host | `<u64 client_send_ns, u64 nonce>` |
 | 0x14 | PONG | host -> phone | PING payload + `<u64 host_now_ns>` |
-| 0x15 | STATS | reserved | not used yet |
+| 0x15 | STATS | phone -> host | `<u32 frames_received, u32 frames_lost, u32 jitter_us, u32 decode_us, u32 rtt_us, u32 requested_bitrate>` every 250 ms (see below) |
 | 0x16 | QUALITY | phone -> host | `<u16 fps, u32 bitrate_bps>` (fps 5..120, bitrate 200 kbps..20 Mbps) |
-| 0x17 | HELLO_REJECT | host -> phone | none; plaintext header only (type 0x17, same session as the bad HELLO) |
+| 0x17 | VIDEO_FEC | host -> client | video parity datagram: metadata + `<u32 data_len, parity bytes>`; only sent when the phone set `0x10` FEC |
+| 0x17 | HELLO_REJECT | host -> phone | `<u8 reason>`; plaintext header + 1 byte (type 0x17, same session as the bad HELLO) |
 | 0x1B | IDLE | phone -> host | `<u8 idle>`: 1 = no input for N seconds, 0 = input is back |
 | 0x1C | PRIVATE | phone <-> host | `<u8 on>`: 1 = private mode on, 0 = off |
 | 0x1D | CLIPBOARD_SET | phone -> host | UTF-8 clipboard text to put on the laptop clipboard |
@@ -101,6 +102,78 @@ in this message.
 2. Host sees an unknown session. It tries to open the datagram with the client->host key for that session. If the tag is valid, it stores the phone address, session and both channels, and replies `HELLO_ACK`. If the tag is bad, it counts the failure and replies `HELLO_REJECT` (plaintext header, same session). The packet is not encrypted because the phone's key is wrong; it tells the phone the code or host id is wrong so it stops retrying instead of tripping the 10-failure / 60 s IP block. Without either reply (host down, wrong address, no network) the phone retries with backoff.
 3. A repeated `HELLO` for the current session gets a repeated `HELLO_ACK` (covers a lost ack).
 4. A new `HELLO` with a different session replaces the old session (phone reconnected).
+
+### Capabilities and reject reason
+
+The v1 handshake payload is one version byte (`b"\x01"`). A sender may append a
+capability block after it. `HELLO_ACK` keeps its 7-byte screen block and may
+append the capabilities both sides share. A peer that sends or reads only the
+short form is treated as an old build with no capabilities.
+
+```
+offset size field
+0      1    caps_version (1)
+1      4    flags (u32, little endian)
+5      1    codec_count (0..8)
+6      ...  codec ids, one byte each
+```
+
+- Flags: `0x01` feedback, `0x02` reject reason, `0x04` audio, `0x08` file
+  transfer, `0x10` FEC.
+- Codec ids: `1` H.264, `2` H.265.
+- The host picks the set both sides support: common flags (AND) and codecs
+  that are in both lists. It stores the set for the session and sends it in
+  every `HELLO_ACK` for that session.
+- An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
+  block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
+  capabilities. Both cases keep the v1 behaviour.
+- This version advertises the feedback, reject reason and FEC flags, H.264
+  and H.265 (HEVC). Audio and file transfer flags are reserved.
+- FEC (`0x10`, #135): when the phone sends this flag, the host adds two
+  datagrams to each video frame with more than one fragment: the last
+  fragment again (new seq, so it is not a replay) and one `VIDEO_FEC` parity
+  datagram (XOR of all chunks padded to the longest chunk, plus the frame
+  data length). The phone rebuilds any one lost fragment from them. The
+  Python phone and the Android app send this flag; an old phone without it
+  gets the old stream. Video has no NACK; a frame that cannot be rebuilt is
+  still recovered with a keyframe request. `VIDEO_FEC` and the plaintext
+  `HELLO_REJECT` header share the id `0x17`: a `VIDEO_FEC` datagram is
+  always encrypted and only arrives after `HELLO_ACK`.
+- Codec choice: the host offers H.265 when the phone lists it and the host
+  encoder setting can do HEVC (HEVC names, or `auto`). If no HEVC encoder
+  opens, the host falls back to H.264 and drops H.265 from the session set.
+  HEVC keyframes are IDR or CRA slices (NAL types 19, 20, 21). The Android
+  app lists H.265 only when the phone has an HEVC decoder, and uses H.264
+  when the `HELLO_ACK` set has no H.265.
+
+`HELLO_REJECT` is the plaintext 20-byte header followed by one reason byte:
+`1` bad code, `2` busy, `3` waiting for approval on the laptop, `4` old
+version. An old host sends the header only; the phone then sees no reason.
+A plaintext reason can be forged by an on-path attacker, so the phone uses it
+only to choose the message it shows and to stop retrying; it never trusts it
+for access.
+
+### Feedback packet (STATS)
+
+When both sides advertise `CAP_FEEDBACK`, the phone sends `STATS` every 250 ms.
+The 24-byte payload holds the counters of that window:
+
+```
+offset size field
+0      4    frames_received   frames that completed in the window
+4      4    frames_lost       frames missing from a frame_id gap
+8      4    jitter_us         mean change of capture-to-receive time
+12     4    decode_us         mean decode time of the window
+16     4    rtt_us            last PING round-trip time
+20     4    requested_bitrate bitrate the phone asks for (0 = no request)
+```
+
+All fields are unsigned 32-bit little endian. The host stores the last report
+and its counters in `stats_snapshot()`. When `requested_bitrate` is not 0 and
+differs from the current target by 10 % or more, the host moves the encoder
+bitrate (clamped to 200 kbps..20 Mbps) at the next frame, like `QUALITY`. A
+small change is ignored, so the encoder is not rebuilt on every packet. A host
+without `CAP_FEEDBACK` (old phone or old host) gets no `STATS` packets.
 
 ### Video
 
@@ -375,6 +448,8 @@ overrides the saved value for that run.
 | Header `<BBHIIIHH` | `protocol.py` | `Protocol.kt` |
 | Video meta `<QQHHBBxx` | `protocol.py` | `Protocol.kt` |
 | Input events | `inputs.py` | `Protocol.kt` |
+| Capability block `<BIB...>` in HELLO / HELLO_ACK, reject reason byte | `protocol.py` | `Protocol.kt` |
+| Feedback packet `<IIIIII>` in STATS | `protocol.py` | `Protocol.kt` |
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Private payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Clipboard payloads `<u8 status, utf8>` / 8192-byte cut | `protocol.py` | `Protocol.kt` |

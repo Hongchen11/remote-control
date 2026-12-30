@@ -29,7 +29,7 @@ from .net import format_hostport, open_udp, resolve_host
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import run_power
 from .private_mode import PrivateMode
-from .encoder import H264Encoder, contains_idr
+from .encoder import H264Encoder, contains_hevc_keyframe, contains_idr, is_hevc_name
 from .injector import Injector, create_injector
 from .inputs import (
     EV_CLOSE,
@@ -45,8 +45,13 @@ from .inputs import (
     decode_input,
 )
 from .protocol import (
+    CAP_FEEDBACK,
+    CAP_FEC,
+    CAP_REJECT_REASON,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
+    CODEC_H264,
+    CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -70,6 +75,9 @@ from .protocol import (
     T_MONITORS_RESULT,
     T_ROTATE_CODE,
     T_ROTATE_CODE_RESULT,
+    T_STATS,
+    STATS_BITRATE_MAX,
+    STATS_BITRATE_MIN,
     WAKE_HELPER_PORT,
     Packet,
     ProtocolError,
@@ -77,19 +85,62 @@ from .protocol import (
     fragment_frame,
     pack_clipboard_data,
     pack_header,
+    pack_hello_ack,
+    pick_codec,
     pack_power_result,
     pack_monitors_result,
     pack_private,
+    pack_reject_reason,
+    parse_hello,
+    negotiate_caps,
+    REJECT_BAD_CODE,
     truncate_utf8,
     unpack_header,
     unpack_idle,
     unpack_power,
     unpack_private,
+    unpack_stats,
 )
 from .relay import encode_control, parse_control
 
-# HELLO_ACK payload: width, height, fps, reserved
-HELLO_ACK_FMT = "<HHHB"
+# Capabilities the host supports. HELLO_ACK carries the ones both sides
+# share, so an old phone (no capability block) gets the short 7-byte ack.
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
+
+# Rate control (Phase 2): forced keyframes are at least this far apart, so a
+# flood of keyframe requests cannot force a keyframe on every frame.
+KEYFRAME_COOLDOWN_S = 0.25
+
+
+def should_skip_frame(encode_ns: int, fps: int) -> bool:
+    """True when the last encode took longer than one frame period."""
+    if fps <= 0 or encode_ns <= 0:
+        return False
+    return encode_ns > 1_000_000_000 / fps
+
+
+def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_COOLDOWN_S) -> bool:
+    """True when a forced keyframe may go out now (cooldown has passed)."""
+    if last_key_at <= 0:
+        return True
+    return now - last_key_at >= cooldown
+HOST_CODECS = (CODEC_H264, CODEC_HEVC)
+
+
+def host_codecs_for(encoder: str):
+    """Codecs the host offers for this --encoder value (HEVC first)."""
+    wanted = (encoder or "auto").strip().lower()
+    if wanted in ("auto", "") or is_hevc_name(wanted):
+        return (CODEC_HEVC, CODEC_H264)
+    return (CODEC_H264,)
+
+
+CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
+
+
+def codec_names(codecs) -> str:
+    """Codec list for logs, for example "h264,hevc"."""
+    return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
 
 
 @dataclass
@@ -200,6 +251,8 @@ class Host:
         # the 128-bit token, not by this.
         self._hello_failures: dict = {}
         self._hello_blocked_until: dict = {}
+        # Negotiated capabilities of the current session, None for an old phone.
+        self.session_caps = None
 
         # Dual-stack UDP socket: IPv4 and IPv6. net.py turns off the Windows
         # WSAECONNRESET report for ICMP port-unreachable from a dead client.
@@ -219,6 +272,13 @@ class Host:
         self._bitrate = self.cfg.bitrate
         self._quality_fps = self.cfg.fps
         self._pending_quality: Optional[tuple] = None
+        # Phone rate request from T_STATS, applied by the video thread.
+        self._pending_bitrate: Optional[int] = None
+        # Rate control (Phase 2): last encode time, last forced keyframe time
+        # and the count of frames dropped because the encoder was too slow.
+        self._last_encode_ns = 0
+        self._last_key_at = 0.0
+        self.frames_skipped = 0
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
@@ -272,6 +332,8 @@ class Host:
         self.clipboard_sets = 0
         self.clipboard_gets = 0
         self.keyframes_sent = 0
+        self.feedback_packets = 0
+        self.client_feedback: Optional[dict] = None
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
             "right_up": 0, "middle_down": 0, "middle_up": 0,
@@ -511,7 +573,7 @@ class Host:
             # Duplicate HELLO: the previous ACK may have been lost. Resend it.
             self._send_control(
                 T_HELLO_ACK,
-                struct.pack(HELLO_ACK_FMT, self.width, self.height, self.cfg.fps, 0),
+                pack_hello_ack(self.width, self.height, self.cfg.fps, self.session_caps),
             )
             return
         now = time.monotonic()
@@ -520,16 +582,43 @@ class Host:
             return
         try:
             cand = SecureChannel(self.master, pkt.session, DIR_C2H)
-            _, _ = cand.open(data)
+            _, hello_plain = cand.open(data)
         except Exception:
             self._note_hello_failure(ip, now)
-            # Plaintext header so the phone can stop retrying a bad code
-            # without the host revealing anything about the real code. It is
-            # not encrypted because the phone's key is wrong.
+            # Plaintext header + reason byte so the phone can stop retrying a
+            # bad code without the host revealing anything about the real code.
+            # It is not encrypted because the phone's key is wrong.
             reject = Packet(type=T_HELLO_REJECT, session=pkt.session, seq=0)
-            self._send_to(addr, pack_header(reject))
+            self._send_to(addr, pack_header(reject) + pack_reject_reason(REJECT_BAD_CODE))
             return
         self._hello_failures.pop(ip, None)
+        client_caps = parse_hello(hello_plain)[1]
+        if self.cfg.verbose:
+            c_flags, c_codecs = client_caps if client_caps is not None else (0, ())
+            print(
+                f"[host] client HELLO caps: flags={c_flags:#x} "
+                f"codecs={codec_names(c_codecs)}",
+                flush=True,
+            )
+        session_caps = negotiate_caps(
+            client_caps, HOST_CAPS_FLAGS, host_codecs_for(self.cfg.encoder)
+        )
+        if pick_codec(session_caps) == CODEC_HEVC:
+            if not self._switch_codec("hevc"):
+                # HEVC encoder did not open: fall back to H.264 for this phone.
+                flags, codecs = session_caps
+                kept = tuple(c for c in codecs if c != CODEC_HEVC) or (CODEC_H264,)
+                session_caps = (flags, kept)
+        elif getattr(self.encoder, "video_codec", "h264") == "hevc":
+            self._switch_codec("h264")
+        if self.cfg.verbose:
+            picked = pick_codec(session_caps)
+            fec_on = bool(session_caps is not None and session_caps[0] & CAP_FEC)
+            print(
+                f"[host] session codec: {CODEC_NAMES.get(picked, str(picked))} "
+                f"({self.encoder.name}), FEC {'on' if fec_on else 'off'}",
+                flush=True,
+            )
         with self._state_lock:
             self.session = pkt.session
             self.c2h = cand
@@ -539,7 +628,12 @@ class Host:
             self._last_client_packet = self._connected_at
             self._deduper = InputDeduper()
             self._idle = False
+            self.session_caps = session_caps
+            self._pending_bitrate = None
             self.path = "relay" if self._is_relay_addr(addr) else "direct"
+        with self.stats_lock:
+            self.feedback_packets = 0
+            self.client_feedback = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         # A new session starts with the screen and sound restored.
@@ -550,7 +644,7 @@ class Host:
             print(f"[host] path: {self.path}", flush=True)
         self._send_control(
             T_HELLO_ACK,
-            struct.pack(HELLO_ACK_FMT, self.width, self.height, self.cfg.fps, 0),
+            pack_hello_ack(self.width, self.height, self.cfg.fps, session_caps),
         )
 
     def _note_hello_failure(self, ip: str, now: float) -> None:
@@ -695,6 +789,8 @@ class Host:
                 qfps, qbitrate = struct.unpack_from("<HI", payload, 0)
                 if 5 <= qfps <= 120 and 200_000 <= qbitrate <= 20_000_000:
                     self._pending_quality = (qfps, qbitrate)
+        elif t == T_STATS:
+            self._on_feedback(payload)
         elif t == T_CLIPBOARD_SET:
             if payload:
                 text = truncate_utf8(payload.decode("utf-8", "replace"))
@@ -722,6 +818,29 @@ class Host:
                 # and answers with the new list.
                 self._pending_monitor = payload[0]
         # Unknown types are ignored.
+
+    def _on_feedback(self, payload: bytes) -> None:
+        """T_STATS from the phone: keep the counters and queue its bitrate request."""
+        try:
+            fr, lost, jitter_us, decode_us, rtt_us, want = unpack_stats(payload)
+        except ProtocolError:
+            return
+        if want > 0:
+            want = max(STATS_BITRATE_MIN, min(STATS_BITRATE_MAX, want))
+        with self.stats_lock:
+            self.feedback_packets += 1
+            self.client_feedback = {
+                "frames_received": fr,
+                "frames_lost": lost,
+                "jitter_ms": jitter_us / 1000.0,
+                "decode_ms": decode_us / 1000.0,
+                "rtt_ms": rtt_us / 1000.0,
+                "requested_bitrate": want,
+            }
+        if want > 0 and abs(want - self._bitrate) * 10 >= self._bitrate:
+            # Follow the phone's request only when it differs by 10 % or more,
+            # so the encoder is not rebuilt on every feedback packet.
+            self._pending_bitrate = want
 
     # -- input injection ---------------------------------------------------
     def _input_loop(self) -> None:
@@ -820,8 +939,12 @@ class Host:
     def _take_frame(self, frame_id: int, capture_ns: int, encode_ns: int, data: bytes, key: bool) -> None:
         with self._state_lock:
             client, chan = self.client_addr, self.h2c
+            caps = self.session_caps
         if client is None or chan is None:
             return
+        # Loss repair (#135): extra repeat + parity fragments only go to a
+        # phone that advertised CAP_FEC, so old phones see the old stream.
+        fec = bool(caps is not None and caps[0] & CAP_FEC)
         datagrams = fragment_frame(
             chan,
             frame_id,
@@ -832,6 +955,7 @@ class Host:
             self.height,
             key,
             self.cfg.mtu,
+            fec=fec,
         )
         for d in datagrams:
             self._send_to(client, d)
@@ -960,6 +1084,20 @@ class Host:
             if self._pending_quality is not None:
                 self._apply_quality(*self._pending_quality)
                 self._pending_quality = None
+            if self._pending_bitrate is not None:
+                target = self._pending_bitrate
+                self._pending_bitrate = None
+                if target != self._bitrate:
+                    self._apply_quality(self._quality_fps, target)
+            if should_skip_frame(self._last_encode_ns, self._quality_fps):
+                # Rate control: the last encode took longer than one frame
+                # period. Drop the queued frame and count it, so the backlog
+                # does not grow.
+                self._drain_capture_q()
+                with self.stats_lock:
+                    self.frames_skipped += 1
+                self._last_encode_ns = 0
+                continue
             pending_monitor = self._pending_monitor
             if pending_monitor is not None:
                 # Clear first so a pick made during the switch is not lost.
@@ -978,19 +1116,26 @@ class Host:
 
             with self._keyframe_lock:
                 want_key = self._keyframe_wanted
-                self._keyframe_wanted = False
-            if want_key:
+            if want_key and keyframe_allowed(time.monotonic(), self._last_key_at):
+                with self._keyframe_lock:
+                    self._keyframe_wanted = False
+                self._last_key_at = time.monotonic()
                 self.encoder.force_keyframe()
 
             enc_t0 = time.monotonic_ns()
             packets = self.encoder.encode(frame)
             enc_t1 = time.monotonic_ns()
+            self._last_encode_ns = enc_t1 - enc_t0
             if not packets:
                 continue
             data = b"".join(packets)
             self._frame_id += 1
-            # Determine keyframe from the encoded bitstream: an IDR NAL (type 5).
-            key = contains_idr(data)
+            # Determine keyframe from the encoded bitstream: an IDR NAL (type 5)
+            # for H.264, or an IDR/CRA NAL (types 19-21) for HEVC.
+            if getattr(self.encoder, "video_codec", "h264") == "hevc":
+                key = contains_hevc_keyframe(data)
+            else:
+                key = contains_idr(data)
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
@@ -1002,6 +1147,35 @@ class Host:
                     self.last_fps = window_frames / (now - window_start)
                     window_frames = 0
                     window_start = now
+
+    def _switch_codec(self, codec: str) -> bool:
+        """Rebuild the encoder for another codec (same size, fps and bitrate).
+
+        Returns False when no encoder for that codec opens; the old encoder
+        stays in place then.
+        """
+        if getattr(self.encoder, "video_codec", "h264") == codec:
+            return True
+        wanted = self.cfg.encoder
+        if codec == "h264" and is_hevc_name(wanted or ""):
+            wanted = "auto"
+        with self._pipeline_lock:
+            old = self.encoder
+            try:
+                new = H264Encoder(
+                    self.width, self.height, self.cfg.fps, self._bitrate,
+                    encoder=wanted, codec=codec,
+                )
+            except Exception:
+                return False
+            if getattr(new, "video_codec", "h264") != codec:
+                new.close()
+                return False
+            self.encoder = new
+            old.close()
+        with self._keyframe_lock:
+            self._keyframe_wanted = True
+        return True
 
     def _apply_quality(self, fps: int, bitrate: int) -> None:
         """Switch the video fps and bitrate (same resolution) at runtime."""
@@ -1096,6 +1270,7 @@ class Host:
                 "avg_encode_ms": round(self.encode_ms_total / fs, 3) if fs else 0.0,
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
                 "keyframes_sent": self.keyframes_sent,
+                "frames_skipped": self.frames_skipped,
                 "paused": self._paused,
                 "inputs_applied": self.inputs_applied,
                 "inputs_duplicate": self.inputs_duplicate,
@@ -1105,6 +1280,14 @@ class Host:
                 "encoder": self.encoder.name,
                 "quality_fps": self._quality_fps,
                 "target_bitrate": self._bitrate,
+                "feedback_packets": self.feedback_packets,
+                "client_requested_bitrate": (
+                    self.client_feedback["requested_bitrate"]
+                    if self.client_feedback else 0
+                ),
+                "client_feedback": (
+                    dict(self.client_feedback) if self.client_feedback else None
+                ),
                 "client_idle": self._idle,
                 "private": self.private_mode.active,
                 "path": self.path,

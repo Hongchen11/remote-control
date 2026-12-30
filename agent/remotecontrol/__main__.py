@@ -24,6 +24,7 @@ from . import __version__
 from .beacon import lan_mac
 from .capture import MonitorError
 from .client import PhoneClient
+from .encoder import format_probe, probe_encoders
 from .host import Host, HostConfig
 from .pairing import (
     acquire_instance_lock,
@@ -142,6 +143,13 @@ def _qr_address(bind: str) -> str:
 
 
 def cmd_host(args) -> int:
+    if getattr(args, "probe_encoders", False):
+        print(f"[probe] {args.width}x{args.height} @ {args.fps} fps, "
+              f"{args.bitrate // 1000} kbps", flush=True)
+        print(format_probe(probe_encoders(
+            args.width, args.height, args.fps, args.bitrate,
+        )), flush=True)
+        return 0
     if bool(args.relay) != bool(args.room):
         print("[host] use --relay HOST:PORT and --room CODE together", flush=True)
         return 2
@@ -537,7 +545,8 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--monitor", type=int, default=0, help="monitor to share, 0 = main (default)")
     h.add_argument("--injector", default="auto")
     h.add_argument("--code", default="")
-    h.add_argument("--encoder", default="auto", help="auto, libx264, h264_qsv, h264_nvenc, h264_amf, h264_mf")
+    h.add_argument("--encoder", default="auto", help="auto, libx264, libx265, h264_qsv, h264_nvenc, h264_amf, h264_mf, hevc_qsv, hevc_nvenc, hevc_amf")
+    h.add_argument("--probe-encoders", action="store_true", help="time each encoder on a test pattern and exit (#91)")
     h.add_argument("--no-keep-awake", action="store_true", help="do not block laptop sleep")
     h.add_argument("--no-tray", action="store_true", help="do not show the Windows tray icon")
     h.add_argument("--no-window", action="store_true", help="do not show the desktop host window")
@@ -606,7 +615,7 @@ def rotate_host_log(path: Path) -> None:
 
 
 class _HostLogTee:
-    """Write stdout to the terminal and host.log, with the pairing code hidden."""
+    """Write output to the terminal and host.log, with the pairing code hidden."""
 
     def __init__(self, stream, log_file):
         self._stream = stream
@@ -635,12 +644,13 @@ def _run_host_with_log(args) -> int:
         log = open(log_path, "a", encoding="utf-8")
     except OSError:
         return cmd_host(args)
-    old = sys.stdout
-    sys.stdout = _HostLogTee(old, log)
+    old_out, old_err = sys.stdout, sys.stderr
+    sys.stdout = _HostLogTee(old_out, log)
+    sys.stderr = _HostLogTee(old_err, log)
     try:
         return cmd_host(args)
     finally:
-        sys.stdout = old
+        sys.stdout, sys.stderr = old_out, old_err
         log.close()
 
 

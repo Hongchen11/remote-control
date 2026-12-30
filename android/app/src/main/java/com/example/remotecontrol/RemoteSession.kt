@@ -13,10 +13,19 @@ import kotlin.math.max
 /** Input resend delay: at least 30 ms, and at least one ping RTT when known (#48). */
 const val INPUT_RESEND_MIN_NS = 30_000_000L
 
+/** Capabilities the app advertises in HELLO: feedback, reject reason and FEC. */
+const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_FEC
+
 fun inputResendNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
     return max(INPUT_RESEND_MIN_NS, (pingMs * 1_000_000.0).toLong())
 }
+
+/** Video stall watchdog: true when no video arrived for 3 s and the phone
+ *  is not idle. While idle the host sends no frames on purpose (T_IDLE),
+ *  so the watchdog is off. */
+fun videoWatchdogExpired(nowNs: Long, lastVideoNs: Long, idle: Boolean): Boolean =
+    !idle && lastVideoNs > 0 && nowNs - lastVideoNs > 3_000_000_000L
 
 /**
  * Phone-side remote session: UDP transport, handshake, video reassembly and
@@ -68,6 +77,19 @@ class RemoteSession(
     @Volatile
     var path = ""
         private set
+    /** Capabilities agreed with the host in HELLO_ACK; null with an old host. */
+    @Volatile
+    var caps: Caps? = null
+        private set
+    /** Video codec picked from HELLO_ACK: HEVC when both sides list it, else H.264. */
+    @Volatile
+    var videoCodec: Int = CODEC_H264
+        private set
+    private val hevcSupported: Boolean by lazy { decoderSupportsHevc() }
+    /** HELLO_REJECT reason byte; null with an old host or no answer yet. */
+    @Volatile
+    var rejectReason: Int? = null
+        private set
     private val hostId = hexToBytes(hostIdHex)
     private val sessionId: Int = java.security.SecureRandom().nextInt().let { if (it == 0) 1 else it }
     // PBKDF2 (600k rounds) takes seconds on a slow device. Derive the keys
@@ -114,6 +136,7 @@ class RemoteSession(
     private var cursorUpdates = 0
     private var lastFrameId = -1
     private val frameGate = SessionUi.FrameGate()
+    @Volatile
     private var lastVideoNs = 0L
     private var lastRenderedNs = 0L
     private var lastKeyframeReqNs = 0L
@@ -147,6 +170,20 @@ class RemoteSession(
     private val adaptLock = Any()
     private var adaptReceived = 0
     private var adaptLost = 0
+    // Link feedback (T_STATS): counters for the 250 ms window, sent by the
+    // input thread when the host advertised CAP_FEEDBACK.
+    @Volatile
+    private var requestedBitrate = 0
+    private var fbLastSentNs = 0L
+    @Volatile
+    private var fbFrames = 0
+    @Volatile
+    private var fbLost = 0
+    private var fbJitterUsSum = 0L
+    private var fbJitterN = 0
+    private var fbDecodeUsSum = 0L
+    private var fbDecodeN = 0
+    private var lastE2eUs = -1L
     // Private mode (#51): set by the phone, echoed by the host (a stop from the
     // laptop also updates this).
     @Volatile
@@ -274,6 +311,7 @@ class RemoteSession(
      *  background input thread (Android blocks socket sends on the main
      *  thread). */
     fun sendQuality(fps: Int, bitrate: Int) {
+        requestedBitrate = bitrate
         val p = ByteArray(6)
         putU16(p, 0, fps)
         putU32(p, 2, bitrate)
@@ -369,13 +407,17 @@ class RemoteSession(
             try {
                 val plainHeader = unpackHeader(buf, pkt.offset)
                 if (plainHeader.session == sessionId && plainHeader.type == T_HELLO_REJECT) {
+                    rejectReason = parseRejectReason(buf, pkt.offset, pkt.length)
                     return Handshake.REJECTED
                 }
                 val (header, payload) = h2c.open(buf, pkt.offset, pkt.length)
                 if (header.type == T_HELLO_ACK && payload.size >= 7) {
-                    screenWidth = u16(payload, 0)
-                    screenHeight = u16(payload, 2)
-                    screenFps = u16(payload, 4)
+                    val ack = unpackHelloAck(payload)
+                    screenWidth = ack.width
+                    screenHeight = ack.height
+                    screenFps = ack.fps
+                    caps = ack.caps
+                    videoCodec = pickCodec(ack.caps)
                     handshakeMs = (System.nanoTime() - startNs) / 1e6
                     return if (screenWidth > 0 && screenHeight > 0) Handshake.OK else Handshake.TIMEOUT
                 }
@@ -389,7 +431,7 @@ class RemoteSession(
     private fun handshake(): Handshake {
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
-        val hello = c2h.seal(T_HELLO, byteArrayOf(1))
+        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, clientCodecs(hevcSupported)))
         if (useRelay) {
             // Direct path first; the relay is the fallback when no HELLO_ACK
             // arrives within the direct timeout (1.5 s).
@@ -414,6 +456,11 @@ class RemoteSession(
             path = "direct"
         }
         android.util.Log.i("RemoteSession", "path=$path")
+        val codecName = if (videoCodec == CODEC_HEVC) "hevc" else "h264"
+        android.util.Log.i(
+            "RemoteSession",
+            "codec=$codecName capsFlags=0x${(caps?.flags ?: 0).toString(16)}",
+        )
         return Handshake.OK
     }
 
@@ -438,7 +485,7 @@ class RemoteSession(
                     return
                 }
             }
-            decoder = H264Decoder(surface, screenWidth, screenHeight)
+            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec)
             lastVideoNs = System.nanoTime()
             lastInputNs = System.nanoTime()
             idle = false
@@ -465,7 +512,7 @@ class RemoteSession(
                     // No video for 3 s: the path died (network switch, host
                     // restart, NAT reset). End this session so the Activity
                     // can reconnect.
-                    if (lastVideoNs > 0 && System.nanoTime() - lastVideoNs > 3_000_000_000L) {
+                    if (videoWatchdogExpired(System.nanoTime(), lastVideoNs, idle)) {
                         throw java.io.IOException("No video from the laptop for 3 seconds. Check the Wi-Fi connection.")
                     }
                     continue
@@ -498,13 +545,21 @@ class RemoteSession(
             return
         }
         when (pkt.type) {
-            T_VIDEO -> {
+            T_VIDEO, T_VIDEO_FEC -> {
                 lastVideoNs = System.nanoTime()
+                val beforeRecovered = reassembler.recovered
                 val frame = try {
                     reassembler.add(pkt, payload)
                 } catch (_: Exception) {
                     null
                 } ?: return
+                if (reassembler.recovered > beforeRecovered) {
+                    android.util.Log.i(
+                        "RemoteSession",
+                        "FEC rebuilt a lost fragment for frame ${frame.frameId} " +
+                            "(total ${reassembler.recovered})",
+                    )
+                }
                 onFrame(frame)
             }
             T_INPUT_ACK -> if (payload.size >= 4) {
@@ -578,6 +633,7 @@ class RemoteSession(
         if (lastFrameId >= 0 && frame.frameId > lastFrameId + 1) {
             val dropped = frame.frameId - lastFrameId - 1
             framesDropped += dropped
+            fbLost += dropped
             synchronized(adaptLock) { adaptLost += dropped }
             frameGate.onGap()
             if (!frame.keyframe) requestKeyframe()
@@ -585,6 +641,7 @@ class RemoteSession(
             return
         }
         lastFrameId = frame.frameId
+        fbFrames += 1
         synchronized(adaptLock) { adaptReceived += 1 }
         if (frame.keyframe) keyframesReceived += 1
 
@@ -601,6 +658,8 @@ class RemoteSession(
         }
         val t1 = System.nanoTime()
         synchronized(decodeMs) { addCapped(decodeMs, (t1 - t0) / 1e6) }
+        fbDecodeUsSum += (t1 - t0) / 1000
+        fbDecodeN += 1
         if (!rendered) {
             // Hardware decoders often emit a frame one submit late. Do not ask
             // for a keyframe on every empty drain: only when the decoder has
@@ -611,6 +670,13 @@ class RemoteSession(
         }
         lastRenderedNs = t1
         framesReceived += 1
+        if (framesReceived == 1) {
+            android.util.Log.i(
+                "RemoteSession",
+                "first frame rendered decoder=${decoder?.mime ?: "?"} " +
+                    "size=${frame.width}x${frame.height} key=${frame.keyframe}",
+            )
+        }
         statsFrames += 1
         statsBytes += frame.data.size
         if (clockOffsetNs != Long.MIN_VALUE) {
@@ -618,6 +684,13 @@ class RemoteSession(
             // host clock stamp, so subtract the offset to get client time.
             val e2e = (t1 - hostNsToClientNs(frame.captureNs, clockOffsetNs)) / 1e6
             synchronized(e2eMs) { addCapped(e2eMs, e2e) }
+            // Jitter: how much the end-to-end time changes per frame.
+            val e2eUs = (e2e * 1000).toLong()
+            if (lastE2eUs >= 0) {
+                fbJitterUsSum += kotlin.math.abs(e2eUs - lastE2eUs)
+                fbJitterN += 1
+            }
+            lastE2eUs = e2eUs
         }
         maybeSendStats(t1)
     }
@@ -630,7 +703,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = try {
-            H264Decoder(surface, screenWidth, screenHeight)
+            H264Decoder(surface, screenWidth, screenHeight, videoCodec)
         } catch (_: Exception) {
             null
         }
@@ -685,6 +758,9 @@ class RemoteSession(
     private fun sendIdle(value: Boolean) {
         if (!keysReady) return
         idle = value
+        // While idle the host sends no video on purpose. On wake, start a
+        // fresh 3 s window so the host can send the first keyframe.
+        lastVideoNs = if (value) 0L else System.nanoTime()
         try {
             sendRaw(c2h.seal(T_IDLE, packIdle(value)))
         } catch (_: Exception) {
@@ -725,6 +801,7 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            maybeSendFeedback(System.nanoTime())
             val clipSet = pendingClipboardSet
             if (clipSet != null) {
                 pendingClipboardSet = null
@@ -802,6 +879,30 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+
+    /** Send T_STATS once per 250 ms when the host advertised CAP_FEEDBACK. */
+    private fun maybeSendFeedback(now: Long) {
+        val c = caps ?: return
+        if ((c.flags and CAP_FEEDBACK) == 0) return
+        if (now - fbLastSentNs < 250_000_000L) return
+        fbLastSentNs = now
+        val jitterUs = if (fbJitterN > 0) (fbJitterUsSum / fbJitterN).toInt() else 0
+        val decodeUs = if (fbDecodeN > 0) (fbDecodeUsSum / fbDecodeN).toInt() else 0
+        val rttUs = if (pingMs.isNaN()) 0 else (pingMs * 1000.0).toInt()
+        val payload = packStats(fbFrames, fbLost, jitterUs, decodeUs, rttUs, requestedBitrate)
+        // Reset the window. A sample that lands between the read and the
+        // reset is dropped; that is fine for link feedback.
+        fbFrames = 0
+        fbLost = 0
+        fbJitterUsSum = 0
+        fbJitterN = 0
+        fbDecodeUsSum = 0
+        fbDecodeN = 0
+        try {
+            sendRaw(c2h.seal(T_STATS, payload))
+        } catch (_: Exception) {
         }
     }
 

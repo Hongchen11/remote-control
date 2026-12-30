@@ -66,6 +66,7 @@ const val T_PING = 0x13
 const val T_PONG = 0x14
 const val T_STATS = 0x15
 const val T_QUALITY = 0x16
+const val T_VIDEO_FEC = 0x17  // host -> phone: video parity fragment (CAP_FEC)
 const val T_HELLO_REJECT = 0x17
 const val T_IDLE = 0x1B
 const val T_PRIVATE = 0x1C
@@ -102,6 +103,152 @@ fun packPrivate(on: Boolean): ByteArray = byteArrayOf(if (on) 1 else 0)
 fun unpackPrivate(payload: ByteArray): Boolean {
     if (payload.size != 1) throw ProtocolException("bad private payload size")
     return payload[0].toInt() != 0
+}
+
+// Capabilities (HELLO / HELLO_ACK). The v1 handshake payload is one version
+// byte; a capability block may follow it. Mirrors protocol.py.
+const val CAPS_VERSION = 1
+const val CAPS_HEAD_SIZE = 6
+const val CAPS_MAX_CODECS = 8
+
+const val CAP_FEEDBACK = 0x01
+const val CAP_REJECT_REASON = 0x02
+const val CAP_AUDIO = 0x04
+const val CAP_FILE_TRANSFER = 0x08
+const val CAP_FEC = 0x10
+
+const val CODEC_H264 = 1
+const val CODEC_HEVC = 2
+
+const val REJECT_BAD_CODE = 1
+const val REJECT_BUSY = 2
+const val REJECT_APPROVAL = 3
+const val REJECT_OLD_VERSION = 4
+
+data class Caps(val flags: Int, val codecs: List<Int>)
+
+/** Capability block: <u8 version, u32 flags, u8 codec count, codecs>. */
+fun packCaps(flags: Int, codecs: List<Int> = listOf(CODEC_H264)): ByteArray {
+    val list = codecs.take(CAPS_MAX_CODECS)
+    val b = ByteArray(CAPS_HEAD_SIZE + list.size)
+    b[0] = CAPS_VERSION.toByte()
+    putU32(b, 1, flags)
+    b[5] = list.size.toByte()
+    for (i in list.indices) b[CAPS_HEAD_SIZE + i] = list[i].toByte()
+    return b
+}
+
+/** Capabilities from a block at [offset], or null when it is malformed. */
+fun unpackCaps(data: ByteArray, offset: Int = 0): Caps? {
+    if (data.size - offset < CAPS_HEAD_SIZE) return null
+    val version = data[offset].toInt() and 0xFF
+    val flags = u32(data, offset + 1)
+    val count = data[offset + 5].toInt() and 0xFF
+    if (version != CAPS_VERSION || count > CAPS_MAX_CODECS) return null
+    if (data.size - offset < CAPS_HEAD_SIZE + count) return null
+    val codecs = (0 until count).map { data[offset + CAPS_HEAD_SIZE + it].toInt() and 0xFF }
+    return Caps(flags, codecs)
+}
+
+/** HELLO payload: protocol version byte + capability block. */
+fun packHello(
+    flags: Int = CAP_FEEDBACK or CAP_REJECT_REASON,
+    codecs: List<Int> = listOf(CODEC_H264),
+): ByteArray = byteArrayOf(PROTO_VERSION.toByte()) + packCaps(flags, codecs)
+
+/** Returns (protocol version, caps); caps is null for an old phone. */
+fun parseHello(payload: ByteArray): Pair<Int, Caps?> {
+    if (payload.isEmpty()) return 0 to null
+    return (payload[0].toInt() and 0xFF) to unpackCaps(payload, 1)
+}
+
+/** Capabilities both sides support, or null when the phone sent none. */
+fun negotiateCaps(client: Caps?, hostFlags: Int, hostCodecs: List<Int>): Caps? {
+    if (client == null) return null
+    return Caps(client.flags and hostFlags, client.codecs.filter { it in hostCodecs })
+}
+
+/** HELLO_ACK payload: screen block + optional chosen capabilities. */
+/** Video codec for a session: HEVC when the host's HELLO_ACK lists it, else H.264. */
+fun pickCodec(caps: Caps?): Int =
+    if (caps != null && caps.codecs.contains(CODEC_HEVC)) CODEC_HEVC else CODEC_H264
+
+/** Codecs the app lists in HELLO: HEVC only when the phone decoder supports it. */
+fun clientCodecs(hevcSupported: Boolean): List<Int> =
+    if (hevcSupported) listOf(CODEC_H264, CODEC_HEVC) else listOf(CODEC_H264)
+
+fun packHelloAck(width: Int, height: Int, fps: Int, caps: Caps? = null): ByteArray {
+    val b = ByteArray(7)
+    putU16(b, 0, width)
+    putU16(b, 2, height)
+    putU16(b, 4, fps)
+    b[6] = 0
+    return if (caps == null) b else b + packCaps(caps.flags, caps.codecs)
+}
+
+data class HelloAck(val width: Int, val height: Int, val fps: Int, val caps: Caps?)
+
+/** Returns screen info and caps; caps is null for an old host. */
+fun unpackHelloAck(payload: ByteArray): HelloAck {
+    if (payload.size < 7) throw ProtocolException("short hello ack")
+    val caps = if (payload.size > 7) unpackCaps(payload, 7) else null
+    return HelloAck(u16(payload, 0), u16(payload, 2), u16(payload, 4), caps)
+}
+
+/** HELLO_REJECT reason byte, sent after the 20-byte plaintext header. */
+fun packRejectReason(reason: Int): ByteArray {
+    if (reason !in REJECT_BAD_CODE..REJECT_OLD_VERSION) {
+        throw ProtocolException("unknown reject reason $reason")
+    }
+    return byteArrayOf(reason.toByte())
+}
+
+/** Reason byte from a plaintext HELLO_REJECT datagram, or null for an old host. */
+fun parseRejectReason(datagram: ByteArray, offset: Int = 0, length: Int = datagram.size - offset): Int? {
+    if (length <= HEADER_SIZE) return null
+    return datagram[offset + HEADER_SIZE].toInt() and 0xFF
+}
+
+// Feedback packet (T_STATS): phone -> host every 250 ms. Mirrors STATS_FMT in
+// protocol.py: frames_received, frames_lost, jitter_us, decode_us, rtt_us and
+// requested_bitrate, all u32.
+const val STATS_SIZE = 24
+const val STATS_BITRATE_MIN = 200_000
+const val STATS_BITRATE_MAX = 20_000_000
+
+data class StatsFeedback(
+    val framesReceived: Int,
+    val framesLost: Int,
+    val jitterUs: Int,
+    val decodeUs: Int,
+    val rttUs: Int,
+    val requestedBitrate: Int,
+)
+
+fun packStats(
+    framesReceived: Int,
+    framesLost: Int,
+    jitterUs: Int,
+    decodeUs: Int,
+    rttUs: Int,
+    requestedBitrate: Int,
+): ByteArray {
+    val b = ByteArray(STATS_SIZE)
+    putU32(b, 0, framesReceived.coerceAtLeast(0))
+    putU32(b, 4, framesLost.coerceAtLeast(0))
+    putU32(b, 8, jitterUs.coerceAtLeast(0))
+    putU32(b, 12, decodeUs.coerceAtLeast(0))
+    putU32(b, 16, rttUs.coerceAtLeast(0))
+    putU32(b, 20, requestedBitrate.coerceAtLeast(0))
+    return b
+}
+
+fun unpackStats(payload: ByteArray): StatsFeedback {
+    if (payload.size < STATS_SIZE) throw ProtocolException("short stats packet")
+    return StatsFeedback(
+        u32(payload, 0), u32(payload, 4), u32(payload, 8),
+        u32(payload, 12), u32(payload, 16), u32(payload, 20),
+    )
 }
 
 // Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text
@@ -267,15 +414,20 @@ private class PendingFrame(
     val keyframe: Boolean,
 ) {
     val chunks = HashMap<Int, ByteArray>()
+    var parity: ByteArray? = null
+    var totalLen: Int = -1
 }
 
 /** Mirrors protocol.py FrameReassembler: drops old and incomplete frames. */
 class FrameReassembler(private val maxPending: Int = 32) {
     private val frames = TreeMap<Int, PendingFrame>()
     private var latestDone = -1
+    /** Frames rebuilt from a parity datagram (#135). */
+    var recovered = 0
+        private set
 
     fun add(pkt: Packet, payload: ByteArray): CompletedFrame? {
-        if (pkt.type != T_VIDEO) return null
+        if (pkt.type != T_VIDEO && pkt.type != T_VIDEO_FEC) return null
         if (payload.size < META_SIZE) throw ProtocolException("short video payload")
         if (pkt.fragCount == 0 || pkt.fragIndex >= pkt.fragCount) {
             throw ProtocolException("bad fragment index")
@@ -295,8 +447,35 @@ class FrameReassembler(private val maxPending: Int = 32) {
         }
         if (pending.fragCount != pkt.fragCount) throw ProtocolException("fragment count mismatch")
 
-        pending.chunks[pkt.fragIndex] = payload.copyOfRange(META_SIZE, payload.size)
-        if (pending.chunks.size < pending.fragCount) return null
+        if (pkt.type == T_VIDEO_FEC) {
+            if (payload.size - META_SIZE < 4) throw ProtocolException("short parity payload")
+            pending.totalLen = u32(payload, META_SIZE)
+            pending.parity = payload.copyOfRange(META_SIZE + 4, payload.size)
+        } else {
+            pending.chunks[pkt.fragIndex] = payload.copyOfRange(META_SIZE, payload.size)
+        }
+        if (pending.chunks.size < pending.fragCount) {
+            val parity = pending.parity ?: return null
+            if (pending.totalLen < 0) return null
+            var missing = -1
+            for (i in 0 until pending.fragCount) {
+                if (!pending.chunks.containsKey(i)) {
+                    if (missing >= 0) return null  // more than one lost: parity cannot help
+                    missing = i
+                }
+            }
+            if (missing < 0) return null
+            // Rebuild the one lost chunk: parity XOR all other chunks.
+            val acc = parity.copyOf()
+            for (c in pending.chunks.values) {
+                for (i in c.indices) acc[i] = (acc[i].toInt() xor c[i].toInt()).toByte()
+            }
+            val known = pending.chunks.values.sumOf { it.size }
+            val want = pending.totalLen - known
+            if (want < 0 || want > parity.size) return null
+            pending.chunks[missing] = acc.copyOfRange(0, want)
+            recovered += 1
+        }
 
         val out = ByteArray(0)
         val builder = java.io.ByteArrayOutputStream()

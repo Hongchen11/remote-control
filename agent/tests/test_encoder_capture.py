@@ -65,6 +65,39 @@ def test_force_keyframe():
     enc.close()
 
 
+def test_measure_encoder_libx264():
+    from remotecontrol.encoder import H264Encoder
+    ms = H264Encoder.measure("libx264", 160, 90, fps=30, bitrate=500_000, frames=2)
+    assert ms > 0
+
+
+def test_probe_encoders_keeps_order_and_errors(monkeypatch):
+    from remotecontrol import encoder as enc_mod
+
+    def fake_measure(cls, name, width, height, fps=30, bitrate=4_000_000, frames=6):
+        if name == "libx264":
+            return 4.5
+        raise RuntimeError(f"no device for {name}")
+
+    monkeypatch.setattr(enc_mod.H264Encoder, "measure", classmethod(fake_measure))
+    results = enc_mod.probe_encoders(160, 90, 30, 500_000, 2)
+    assert [r["name"] for r in results] == list(enc_mod.PROBE_ORDER)
+    ok = [r for r in results if r["ok"]]
+    assert ok == [{"name": "libx264", "ok": True, "ms": 4.5, "error": None}]
+    bad = [r for r in results if not r["ok"]]
+    assert len(bad) == len(enc_mod.PROBE_ORDER) - 1
+    text = enc_mod.format_probe(results)
+    assert "libx264" in text and "ok   4.50 ms/frame" in text
+    assert "h264_nvenc" in text and "no   no device for h264_nvenc" in text
+
+
+def test_probe_encoders_flag_is_in_the_host_parser():
+    from remotecontrol.__main__ import build_parser
+    args = build_parser().parse_args(["host", "--probe-encoders", "--width", "160", "--height", "90"])
+    assert args.probe_encoders is True
+    assert args.func.__name__ == "cmd_host"
+
+
 def test_idr_detection_small_start_code():
     # 3-byte start code followed by NAL type 5 (IDR slice).
     assert contains_idr(b"\x00\x00\x01\x65" + b"junk") is True
