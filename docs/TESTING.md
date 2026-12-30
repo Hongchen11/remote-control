@@ -93,6 +93,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_monitor.py` | 12 | `--monitor` (#64) with a fake `mss` and a fake `dxcam` of two monitors: the number reaches the capture, a number that does not exist is an error, the pointer lands on the shared monitor, the SendInput position comes back to the same pixel, the host option |
 
 | `test_relay.py` | 7 | Register/join address exchange, forwarding both directions, unknown room error |
+| `test_relay_e2e.py` | 3 | Relay path end to end (#198): host and client stream frames and input through the relay, wrong room and wrong pairing code are rejected, host `--relay` / `--room` flags parse |
 
 | `test_e2e.py` | 7 | Handshake + 2 s stream latency budget, input injection and cursor echo, unknown and short input ignored (#139), wrong code rejected, loss recovery via dropping proxy, reconnect with a new session without closing the old one cleanly, clean close stops the host |
 
@@ -122,7 +123,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 227 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 230 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
