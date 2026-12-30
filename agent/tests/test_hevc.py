@@ -7,14 +7,8 @@ import numpy as np
 
 from remotecontrol import client as client_mod
 from remotecontrol.client import PhoneClient
-from remotecontrol.encoder import H264Decoder, H264Encoder
-from remotecontrol.host import (
-    Host,
-    HostConfig,
-    _contains_hevc_keyframe,
-    _contains_idr,
-    host_codecs_for,
-)
+from remotecontrol.encoder import H264Decoder, H264Encoder, contains_hevc_keyframe, contains_idr
+from remotecontrol.host import Host, HostConfig, host_codecs_for
 from remotecontrol.protocol import CODEC_H264, CODEC_HEVC, pick_codec
 
 
@@ -31,12 +25,12 @@ def test_hevc_encoder_roundtrip_and_keyframes():
     try:
         assert enc.name == "libx265" and enc.video_codec == "hevc"
         first = b"".join(enc.encode(_frame()))
-        assert _contains_hevc_keyframe(first) is True
-        assert _contains_idr(first) is False
+        assert contains_hevc_keyframe(first) is True
+        assert contains_idr(first) is False
         out = dec.decode(first)
         assert len(out) >= 1 and out[-1].shape == (200, 320, 3)
         second = b"".join(enc.encode(_frame()))
-        assert second and _contains_hevc_keyframe(second) is False
+        assert second and contains_hevc_keyframe(second) is False
         assert len(dec.decode(second)) >= 1
     finally:
         enc.close()
@@ -47,7 +41,7 @@ def test_hevc_fallback_to_h264():
     enc = H264Encoder(160, 90, 30, 500_000, encoder="hevc_missing", codec="hevc")
     try:
         assert enc.name == "libx264" and enc.video_codec == "h264"
-        assert _contains_idr(b"".join(enc.encode(_frame(160, 90)))) is True
+        assert contains_idr(b"".join(enc.encode(_frame(160, 90)))) is True
     finally:
         enc.close()
     auto = H264Encoder(160, 90, 30, 500_000, encoder="auto", codec="hevc")
@@ -60,13 +54,13 @@ def test_hevc_fallback_to_h264():
 
 def test_hevc_keyframe_detection_bytes():
     # NAL type 19 (IDR_W_RADL): first byte 19 << 1 = 0x26.
-    assert _contains_hevc_keyframe(b"\x00\x00\x00\x01\x26\x01junk") is True
+    assert contains_hevc_keyframe(b"\x00\x00\x00\x01\x26\x01junk") is True
     # NAL type 20 (IDR_N_LP): 20 << 1 = 0x28. NAL type 21 (CRA): 0x2A.
-    assert _contains_hevc_keyframe(b"\x00\x00\x01\x28\x01") is True
-    assert _contains_hevc_keyframe(b"\x00\x00\x01\x2a\x01") is True
+    assert contains_hevc_keyframe(b"\x00\x00\x01\x28\x01") is True
+    assert contains_hevc_keyframe(b"\x00\x00\x01\x2a\x01") is True
     # NAL type 1 (TRAIL_R): 1 << 1 = 0x02, not a keyframe.
-    assert _contains_hevc_keyframe(b"\x00\x00\x00\x01\x02\x01junk") is False
-    assert _contains_hevc_keyframe(b"") is False
+    assert contains_hevc_keyframe(b"\x00\x00\x00\x01\x02\x01junk") is False
+    assert contains_hevc_keyframe(b"") is False
 
 
 def test_pick_codec_and_host_codecs_for():

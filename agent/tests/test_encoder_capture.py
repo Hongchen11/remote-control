@@ -8,8 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from remotecontrol.capture import SyntheticCapture, create_capture
-from remotecontrol.encoder import H264Decoder, H264Encoder
-from remotecontrol.host import _contains_idr
+from remotecontrol.encoder import H264Decoder, H264Encoder, contains_idr
 
 
 def test_synthetic_capture_frames_change_and_match_shape():
@@ -33,7 +32,7 @@ def test_encoder_decoder_roundtrip_and_low_latency_shape():
 
     first_packets = enc.encode(cap.grab())
     assert len(first_packets) == 1
-    assert _contains_idr(first_packets[0]) is True
+    assert contains_idr(first_packets[0]) is True
 
     images = dec.decode(first_packets[0])
     assert len(images) == 1 and images[0].shape == (360, 640, 3)
@@ -42,7 +41,7 @@ def test_encoder_decoder_roundtrip_and_low_latency_shape():
     for _ in range(5):
         packets = enc.encode(cap.grab())
         assert len(packets) == 1
-        assert _contains_idr(packets[0]) is False
+        assert contains_idr(packets[0]) is False
         images = dec.decode(packets[0])
         assert len(images) == 1
 
@@ -59,10 +58,10 @@ def test_encoder_decoder_roundtrip_and_low_latency_shape():
 def test_force_keyframe():
     cap = SyntheticCapture(320, 180)
     enc = H264Encoder(320, 180, fps=30, bitrate=1_000_000)
-    assert _contains_idr(enc.encode(cap.grab())[0]) is True
-    assert _contains_idr(enc.encode(cap.grab())[0]) is False
+    assert contains_idr(enc.encode(cap.grab())[0]) is True
+    assert contains_idr(enc.encode(cap.grab())[0]) is False
     enc.force_keyframe()
-    assert _contains_idr(enc.encode(cap.grab())[0]) is True
+    assert contains_idr(enc.encode(cap.grab())[0]) is True
     enc.close()
 
 
@@ -101,9 +100,9 @@ def test_probe_encoders_flag_is_in_the_host_parser():
 
 def test_idr_detection_small_start_code():
     # 3-byte start code followed by NAL type 5 (IDR slice).
-    assert _contains_idr(b"\x00\x00\x01\x65" + b"junk") is True
-    assert _contains_idr(b"\x00\x00\x00\x01\x41" + b"junk") is False
-    assert _contains_idr(b"") is False
+    assert contains_idr(b"\x00\x00\x01\x65" + b"junk") is True
+    assert contains_idr(b"\x00\x00\x00\x01\x41" + b"junk") is False
+    assert contains_idr(b"") is False
 
 
 _NO_CV2_PRELUDE = (
@@ -171,3 +170,44 @@ def test_encoder_roundtrip_without_cv2():
         "enc.close()\n"
         "dec.close()\n"
     )
+
+def test_decoder_skips_p_frames_after_loss_until_keyframe():
+    # After a lost frame, a P-frame has no reference frames. The decoder must
+    # not give it to PyAV (that can crash libav); it waits for an IDR.
+    cap = SyntheticCapture(320, 180)
+    enc = H264Encoder(320, 180, fps=30, bitrate=1_000_000)
+    dec = H264Decoder()
+    calls = []
+    real_codec = dec.codec
+
+    class Spy:
+        def decode(self, packet):
+            calls.append(1)
+            return real_codec.decode(packet)
+
+    dec.codec = Spy()
+    try:
+        key = enc.encode(cap.grab())[0]
+        p1 = enc.encode(cap.grab())[0]
+        p2 = enc.encode(cap.grab())[0]
+        p3 = enc.encode(cap.grab())[0]
+        assert contains_idr(key) and not contains_idr(p1)
+        assert len(dec.decode(key)) == 1
+        assert len(dec.decode(p1)) == 1
+        before = len(calls)
+
+        dec.mark_loss()
+        assert dec.decode(p2) == []
+        assert dec.decode(p3) == []
+        assert len(calls) == before, "P-frames must not reach the codec after a loss"
+
+        enc.force_keyframe()
+        key2 = enc.encode(cap.grab())[0]
+        assert contains_idr(key2)
+        assert len(dec.decode(key2)) == 1
+        p4 = enc.encode(cap.grab())[0]
+        assert len(dec.decode(p4)) == 1
+        assert len(calls) == before + 2
+    finally:
+        enc.close()
+        dec.close()

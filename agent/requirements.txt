@@ -5,3 +5,4 @@ pytest>=8
 pillow>=10
 mss>=10
 dxcam[cv2]>=0.3.0; sys_platform == "win32"
+pywebview>=6; sys_platform == "win32"

@@ -1,9 +1,38 @@
 package com.example.remotecontrol
 
-/**
- * Main-screen form rules (#208). Pure Kotlin, no Android views, so JVM tests
- * can cover every rule. MainActivity maps each error to a status message.
- */
+/** First bad field for Connect, in screen order. */
+enum class MainError { NONE, HOST, PORT, CODE, HOST_ID }
+
+/** How a saved laptop row shows its place. */
+enum class PlaceKind { TAILSCALE, HOST_PORT, HOST_ID }
+
+/** Pure form checks for the main screen. No Android framework, so JVM tests cover it. */
+object MainForm {
+    /** Pairing code or token length is in range. */
+    fun codeOk(code: String): Boolean = isValidCode(code)
+
+    /** Host id is 16 hex characters, with or without dashes. */
+    fun hostIdOk(hostId: String): Boolean = isValidHostId(hostId)
+
+    /** UDP port is in range. */
+    fun portOk(port: Int): Boolean = parsePort(port.toString()) != null
+
+    /** First bad field for Connect: host, port, code, host id, else NONE. */
+    fun connectError(host: String, port: Int, code: String, hostId: String): MainError = when {
+        host.trim().isEmpty() -> MainError.HOST
+        !portOk(port) -> MainError.PORT
+        !codeOk(code) -> MainError.CODE
+        !hostIdOk(hostId) -> MainError.HOST_ID
+        else -> MainError.NONE
+    }
+
+    /** Which place line a saved laptop row shows. */
+    fun savedPlace(saved: Saved): PlaceKind = when {
+        saved.tailscale.isNotBlank() -> PlaceKind.TAILSCALE
+        saved.host.isNotBlank() -> PlaceKind.HOST_PORT
+        else -> PlaceKind.HOST_ID
+    }
+}
 
 /** Error kinds of the main-screen form. */
 enum class FormError {

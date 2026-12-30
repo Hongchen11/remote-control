@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Design tokens. Same values on the phone, the laptop window and the preview. -->
+<resources>
+    <color name="rc_bg">#0E1013</color>
+    <color name="rc_surface">#191C21</color>
+    <color name="rc_surface_high">#242830</color>
+    <color name="rc_line">#2E333C</color>
+    <color name="rc_accent">#4C8DFF</color>
+    <color name="rc_accent_soft">#1F3358</color>
+    <color name="rc_accent_ink">#CFE0FF</color>
+    <color name="rc_text">#F2F4F7</color>
+    <color name="rc_dim">#9BA3AF</color>
+    <color name="rc_ok">#3FB950</color>
+    <color name="rc_warn">#D29922</color>
+    <color name="rc_danger">#F0555F</color>
+    <color name="rc_on_accent">#FFFFFF</color>
+    <color name="rc_panel">#EB191C21</color>
+    <color name="rc_overlay">#99000000</color>
+</resources>

@@ -361,6 +361,26 @@ def format_probe(results) -> str:
     return "\n".join(lines)
 
 
+
+def contains_idr(annexb: bytes) -> bool:
+    """True if an Annex-B access unit contains an IDR slice (NAL type 5)."""
+    i = annexb.find(b"\x00\x00\x00\x01")
+    while i != -1:
+        if i + 4 < len(annexb):
+            nal_type = annexb[i + 4] & 0x1F
+            if nal_type == 5:
+                return True
+        i = annexb.find(b"\x00\x00\x00\x01", i + 4)
+    i = annexb.find(b"\x00\x00\x01")
+    while i != -1:
+        if i + 3 < len(annexb) and annexb[i + 3] & 0x1F == 5 and (
+            i == 0 or annexb[i - 1] != 0
+        ):
+            return True
+        i = annexb.find(b"\x00\x00\x01", i + 3)
+    return False
+
+
 class H264Decoder:
     """Software H.264 / HEVC decoder. Android uses MediaCodec low-latency instead."""
 
@@ -370,8 +390,21 @@ class H264Decoder:
         self.codec.options = {"flags": "low_delay", "threads": "1"}
         self.codec.open()
         self.last_frame: Optional[np.ndarray] = None
+        # True after a frame loss, until the next IDR keyframe arrives.
+        self._waiting_key = False
+
+    def mark_loss(self) -> None:
+        """Note a lost frame. Skip P-frames until the next keyframe."""
+        self._waiting_key = True
 
     def decode(self, data: bytes) -> List[np.ndarray]:
+        if self._waiting_key:
+            key = contains_hevc_keyframe(data) if self.codec_name == "hevc" else contains_idr(data)
+            if not key:
+                # A P-frame needs its reference frames. Decoding one after a
+                # loss can crash inside libav, so skip it and ask for an IDR.
+                return []
+            self._waiting_key = False
         out: List[np.ndarray] = []
         for frame in self.codec.decode(av.Packet(data)):
             out.append(frame.to_ndarray(format="bgr24"))

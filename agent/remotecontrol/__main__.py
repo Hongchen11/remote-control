@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -36,6 +37,19 @@ from .pairing import (
 from .qr import lan_ipv4, lan_ipv6, pairing_payload, render_qr
 from .relay import RelayServer
 from .stats import SampleSet
+
+
+def _startup_shortcut_exists() -> bool:
+    """True if the setup script put the host shortcut in the Startup folder."""
+    if sys.platform != "win32":
+        return False
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return False
+    return os.path.isfile(
+        os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs",
+                     "Startup", "RemoteControl host.lnk")
+    )
 
 
 def _print_stats(stats) -> None:
@@ -198,32 +212,68 @@ def cmd_host(args) -> int:
             return 2
     info = host.pairing_info()
     print("PAIRING", json.dumps(info), flush=True)
-    # Windows tray icon (#57): state, pause, open log, restart, stop.
+    # Windows tray icon (#57) and desktop host window (D1-D5).
+    # The window runs its webview loop on the main thread; the host
+    # monitor loop runs in webview's worker function. Closing the window
+    # hides it to the tray; the tray menu can show it again.
     stop_event = threading.Event()
     restart_event = threading.Event()
     tray = None
-    if sys.platform == "win32" and not getattr(args, "no_tray", False):
+    window = None
+    log_path = str(host_log_path())
+
+    def _open_log() -> None:
+        if os.path.exists(log_path):
+            os.startfile(log_path)  # type: ignore[attr-defined]
+
+    def _show_page(name: str) -> None:
+        if window is not None:
+            window.show()
+            window.bridge.show_page(name)
+
+    _want_tray = sys.platform == "win32" and not getattr(args, "no_tray", False)
+    # `--no-tray` is the headless mode: no tray icon and no window. The
+    # automated tests run with `--no-tray`, so they never open a window.
+    _want_window = (
+        _want_tray
+        and not getattr(args, "no_window", False)
+        and os.environ.get("RC_NO_WINDOW", "") != "1"
+    )
+    if _want_tray or _want_window:
         try:
-            from .tray import WinTray
+            if _want_window:
+                from .window import HostWindow
 
-            log_path = str(host_log_path())
+                window = HostWindow(
+                    host,
+                    on_restart=restart_event.set,
+                    on_stop=stop_event.set,
+                    keep_awake=(not args.no_keep_awake) if sys.platform == "win32" else None,
+                    start_at_login=_startup_shortcut_exists(),
+                )
+                if not window.build():
+                    window = None
+            if _want_tray:
+                from .tray import WinTray
 
-            def _open_log() -> None:
-                if os.path.exists(log_path):
-                    os.startfile(log_path)  # type: ignore[attr-defined]
-
-            tray = WinTray(
-                host=host,
-                on_pause=lambda: host.set_paused(not host.paused),
-                on_log=_open_log,
-                on_restart=restart_event.set,
-                on_stop=stop_event.set,
-            )
-            tray.start()
+                tray = WinTray(
+                    host=host,
+                    on_pause=lambda: host.set_paused(not host.paused),
+                    on_log=_open_log,
+                    on_restart=restart_event.set,
+                    on_stop=stop_event.set,
+                    on_show=window.show if window is not None else None,
+                    on_pairing=(lambda: _show_page("pairing")) if window is not None else None,
+                    on_rotate=host.rotate_pairing_code,
+                    on_settings=(lambda: _show_page("settings")) if window is not None else None,
+                    host_name=socket.gethostname(),
+                )
+                if not tray.start():
+                    tray = None
         except Exception as exc:
-            print(f"[host] tray not started: {exc!r}", flush=True)
+            print(f"[host] tray or window not started: {exc!r}", flush=True)
             tray = None
-
+            window = None
     if getattr(args, "qr", False):
         if bind != args.bind:
             print("[host] --qr binds all interfaces so the phone can reach this laptop", flush=True)
@@ -236,6 +286,9 @@ def cmd_host(args) -> int:
         keep_awake = _set_keep_awake(True)
         if keep_awake:
             print("[host] keeping the laptop awake while running", flush=True)
+    if window is not None:
+        window.keep_awake = keep_awake
+        window.bridge.keep_awake = keep_awake
     host.start()
 
     # Auto-update check (#54): one quiet log line when a newer release exists.
@@ -252,19 +305,41 @@ def cmd_host(args) -> int:
 
     try:
         end = time.monotonic() + args.duration if args.duration > 0 else None
-        while True:
-            time.sleep(1.0)
-            if stop_event.is_set() or restart_event.is_set() or host.stopped:
-                break
-            if pairing_path is not None and sync_pairing(host, pairing_path):
-                info = host.pairing_info()
-                print("PAIRING", json.dumps(info), flush=True)
-                if getattr(args, "qr", False):
-                    _show_pairing_qr(info, _qr_address(bind), host.address[1])
-            snap = host.stats_snapshot()
-            print("[host]", json.dumps(snap), flush=True)
-            if end is not None and time.monotonic() >= end:
-                break
+
+        def _monitor() -> None:
+            while True:
+                time.sleep(1.0)
+                if stop_event.is_set() or restart_event.is_set() or host.stopped:
+                    break
+                if pairing_path is not None and sync_pairing(host, pairing_path):
+                    info = host.pairing_info()
+                    print("PAIRING", json.dumps(info), flush=True)
+                    if getattr(args, "qr", False):
+                        _show_pairing_qr(info, _qr_address(bind), host.address[1])
+                snap = host.stats_snapshot()
+                print("[host]", json.dumps(snap), flush=True)
+                if end is not None and time.monotonic() >= end:
+                    break
+
+        def _host_loop() -> None:
+            """Monitor loop on the webview worker thread. Ends the window too."""
+            try:
+                _monitor()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                stop_event.set()
+                window.close()
+
+        if window is not None:
+            # pywebview needs the main thread for the GUI loop. The host loop
+            # runs in its worker function and destroys the window at the end.
+            window.start(func=_host_loop)
+        else:
+            try:
+                _monitor()
+            except KeyboardInterrupt:
+                pass
     except KeyboardInterrupt:
         pass
     finally:
@@ -273,6 +348,8 @@ def cmd_host(args) -> int:
         if keep_awake:
             _set_keep_awake(False)
         host.stop()
+        if window is not None:
+            window.close()
         if tray is not None:
             tray.stop()
         if lock is not None:
@@ -471,6 +548,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--probe-encoders", action="store_true", help="time each encoder on a test pattern and exit (#91)")
     h.add_argument("--no-keep-awake", action="store_true", help="do not block laptop sleep")
     h.add_argument("--no-tray", action="store_true", help="do not show the Windows tray icon")
+    h.add_argument("--no-window", action="store_true", help="do not show the desktop host window")
     h.add_argument("--lan-beacon", dest="lan_beacon", action="store_true", default=True, help="broadcast a LAN beacon so the phone can find this laptop")
     h.add_argument("--no-lan-beacon", dest="lan_beacon", action="store_false", help="disable the LAN beacon")
     h.add_argument("--helper-port", type=int, default=None, help="wake helper port in the LAN beacon; 0 = helper off (default: the saved value, 47822)")

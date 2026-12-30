@@ -71,8 +71,17 @@ def test_lossy_link_adapts_down_and_tells_host():
     proxy = LossyProxy(
         h.address, drop_fragment_index=0, drop_every_nth_frame=2
     ).start()
+    # This test checks adaptive quality only, so turn video decode off.
+    # The lossy proxy drops reference frames on purpose, and PyAV can crash
+    # the whole process (access violation) when it decodes P-frames without
+    # their reference frames. The decoder is covered in test_e2e.py.
     c = PhoneClient(
-        "127.0.0.1", proxy.port, h.code, h.host_id.hex(), adaptive=True
+        "127.0.0.1",
+        proxy.port,
+        h.code,
+        h.host_id.hex(),
+        adaptive=True,
+        decode=False,
     )
     try:
         assert c.connect(3.0)

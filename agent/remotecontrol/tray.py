@@ -62,6 +62,54 @@ def host_state_of(host, running: bool = True, clients: int | None = None) -> str
     return host_state(running, bool(getattr(host, "paused", False)), clients)
 
 
+def tray_menu_items(state: str, clients: int, update: str = "", host_name: str = "",
+                    paused: bool = False, log_path: str = "",
+                    has_window: bool = True) -> list[tuple[str, str, int]]:
+    """Build the tray menu (D4) as (kind, label, command id) rows.
+
+    kind is 'header', 'item', 'sep' or 'note' (greyed, no action).
+    Command ids match the WinTray.ID_* constants.
+    """
+    items: list[tuple[str, str, int]] = []
+    if has_window:
+        items.append(("header", f"Remote Control {__version__}", 0))
+        noun = "phone" if clients == 1 else "phones"
+        line = f"{host_name or 'This laptop'} · {clients} {noun} connected"
+        items.append(("note", line, 0))
+        items.append(("sep", "", 0))
+        items.append(("item", "Show window", TrayIds.SHOW))
+        items.append(("item", "Pairing", TrayIds.PAIRING))
+        items.append(("item", "Rotate pairing code", TrayIds.ROTATE))
+        items.append(("item", "Settings", TrayIds.SETTINGS))
+        items.append(("sep", "", 0))
+    items.append(("note", f"State: {state}, clients: {clients}", 0))
+    if update:
+        items.append(("note", str(update)[:80], 0))
+    items.append(("item", "Resume control" if paused else "Pause control", TrayIds.PAUSE))
+    if log_path:
+        items.append(("item", "Open host.log", TrayIds.LOG))
+    items.append(("sep", "", 0))
+    items.append(("item", "Restart host", TrayIds.RESTART))
+    if clients > 0:
+        noun = "phone" if clients == 1 else "phones"
+        items.append(("item", f"Stop host (stops {clients} {noun})", TrayIds.STOP))
+    else:
+        items.append(("item", "Stop host", TrayIds.STOP))
+    return items
+
+
+class TrayIds:
+    """Command ids of the tray menu."""
+    SHOW = 8
+    PAUSE = 1
+    LOG = 2
+    RESTART = 3
+    STOP = 4
+    PAIRING = 5
+    ROTATE = 6
+    SETTINGS = 7
+
+
 class WinTray:
     """A small tray icon thread for the host on Windows."""
 
@@ -84,17 +132,28 @@ class WinTray:
     TPM_RIGHTBUTTON = 0x0002
     TPM_NONOTIFY = 0x0080
     TPM_RETURNCMD = 0x0100
-    ID_PAUSE = 1
-    ID_LOG = 2
-    ID_RESTART = 3
-    ID_STOP = 4
+    ID_PAUSE = TrayIds.PAUSE
+    ID_LOG = TrayIds.LOG
+    ID_RESTART = TrayIds.RESTART
+    ID_STOP = TrayIds.STOP
+    ID_SHOW = TrayIds.SHOW
+    ID_PAIRING = TrayIds.PAIRING
+    ID_ROTATE = TrayIds.ROTATE
+    ID_SETTINGS = TrayIds.SETTINGS
 
-    def __init__(self, host, on_pause, on_log, on_restart, on_stop):
+    def __init__(self, host, on_pause, on_log, on_restart, on_stop,
+                 on_show=None, on_pairing=None, on_rotate=None, on_settings=None,
+                 host_name: str = ""):
         self.host = host
         self.on_pause = on_pause
         self.on_log = on_log
         self.on_restart = on_restart
         self.on_stop = on_stop
+        self.on_show = on_show
+        self.on_pairing = on_pairing
+        self.on_rotate = on_rotate
+        self.on_settings = on_settings
+        self.host_name = host_name
         self._hwnd = None
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
@@ -276,7 +335,8 @@ class WinTray:
                     self._show_menu(hwnd)
                     return 0
                 if lparam == self.WM_LBUTTONDBLCLK:
-                    self._call(self.on_log)
+                    # Double click shows the window when there is one (#step 2).
+                    self._call(self.on_show if self.on_show is not None else self.on_log)
                     return 0
             elif msg == self.WM_TIMER:
                 self._refresh_icon()
@@ -307,16 +367,24 @@ class WinTray:
         if not menu:
             return
         try:
-            user32.AppendMenuW(menu, self.MF_STRING | self.MF_GRAYED, 0, f"State: {state}, clients: {clients}")
-            update = getattr(self.host, "update_message", None)
-            if update:
-                user32.AppendMenuW(menu, self.MF_STRING | self.MF_GRAYED, 0, str(update)[:80])
-            pause_label = "Resume control" if bool(getattr(self.host, "paused", False)) else "Pause control"
-            user32.AppendMenuW(menu, self.MF_STRING, self.ID_PAUSE, pause_label)
-            user32.AppendMenuW(menu, self.MF_STRING, self.ID_LOG, "Open host.log")
-            user32.AppendMenuW(menu, self.MF_SEPARATOR, 0, None)
-            user32.AppendMenuW(menu, self.MF_STRING, self.ID_RESTART, "Restart host")
-            user32.AppendMenuW(menu, self.MF_STRING, self.ID_STOP, "Stop host")
+            rows = tray_menu_items(
+                state,
+                clients,
+                update=str(getattr(self.host, "update_message", None) or ""),
+                host_name=self.host_name,
+                paused=bool(getattr(self.host, "paused", False)),
+                log_path="host.log",
+                has_window=self.on_show is not None,
+            )
+            for kind, label, cmd_id in rows:
+                if kind == "sep":
+                    user32.AppendMenuW(menu, self.MF_SEPARATOR, 0, None)
+                elif kind == "header":
+                    user32.AppendMenuW(menu, self.MF_STRING | self.MF_GRAYED, 0, label)
+                elif kind == "note":
+                    user32.AppendMenuW(menu, self.MF_STRING | self.MF_GRAYED, 0, label)
+                else:
+                    user32.AppendMenuW(menu, self.MF_STRING, cmd_id, label)
             pt = self._POINT()
             ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
             user32.SetForegroundWindow(hwnd)
@@ -336,7 +404,16 @@ class WinTray:
             user32.DestroyMenu(menu)
 
     def _handle_command(self, cmd: int) -> None:
-        if cmd == self.ID_PAUSE:
+        if cmd == self.ID_SHOW:
+            self._call(self.on_show)
+        elif cmd == self.ID_PAIRING:
+            self._call(self.on_pairing)
+        elif cmd == self.ID_ROTATE:
+            self._call(self.on_rotate)
+            self._refresh_icon()
+        elif cmd == self.ID_SETTINGS:
+            self._call(self.on_settings)
+        elif cmd == self.ID_PAUSE:
             self._call(self.on_pause)
             self._refresh_icon()
         elif cmd == self.ID_LOG:

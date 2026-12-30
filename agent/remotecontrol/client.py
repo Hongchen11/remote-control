@@ -422,6 +422,8 @@ class PhoneClient:
             self.stats.frames_dropped += lost
             self._adapt_lost += lost
             self._fb_lost += lost
+            if self.decoder is not None:
+                self.decoder.mark_loss()
             if not frame.keyframe:
                 self._request_keyframe()
         elif self._last_frame_id >= 0 and frame.frame_id <= self._last_frame_id:
@@ -449,6 +451,7 @@ class PhoneClient:
             images = self.decoder.decode(frame.data)
         except Exception:
             self.decode_errors += 1
+            self.decoder.mark_loss()
             self._request_keyframe()
             return
         t1 = time.monotonic_ns()

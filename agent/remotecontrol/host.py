@@ -25,7 +25,7 @@ from .crypto import (
     new_host_id,
     relay_room_auth,
 )
-from .encoder import H264Encoder, is_hevc_name
+from .encoder import H264Encoder, contains_hevc_keyframe, contains_idr, is_hevc_name
 from .injector import Injector, create_injector
 from .inputs import (
     EV_CLOSE,
@@ -141,27 +141,6 @@ CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
 def codec_names(codecs) -> str:
     """Codec list for logs, for example "h264,hevc"."""
     return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
-
-
-def _contains_hevc_keyframe(data: bytes) -> bool:
-    """True when an Annex B HEVC stream has an IDR or CRA slice (types 19-21)."""
-    n = len(data)
-    i = 0
-    while i + 4 < n:
-        if data[i] == 0 and data[i + 1] == 0:
-            if data[i + 2] == 1:
-                hdr = i + 3
-            elif data[i + 2] == 0 and data[i + 3] == 1:
-                hdr = i + 4
-            else:
-                i += 1
-                continue
-            if hdr + 1 < n and ((data[hdr] >> 1) & 0x3F) in (19, 20, 21):
-                return True
-            i = hdr + 2
-            continue
-        i += 1
-    return False
 
 
 @dataclass
@@ -1154,9 +1133,9 @@ class Host:
             # Determine keyframe from the encoded bitstream: an IDR NAL (type 5)
             # for H.264, or an IDR/CRA NAL (types 19-21) for HEVC.
             if getattr(self.encoder, "video_codec", "h264") == "hevc":
-                key = _contains_hevc_keyframe(data)
+                key = contains_hevc_keyframe(data)
             else:
-                key = _contains_idr(data)
+                key = contains_idr(data)
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
@@ -1313,22 +1292,3 @@ class Host:
                 "private": self.private_mode.active,
                 "path": self.path,
             }
-
-
-def _contains_idr(annexb: bytes) -> bool:
-    """True if an Annex-B access unit contains an IDR slice (NAL type 5)."""
-    i = annexb.find(b"\x00\x00\x00\x01")
-    while i != -1:
-        if i + 4 < len(annexb):
-            nal_type = annexb[i + 4] & 0x1F
-            if nal_type == 5:
-                return True
-        i = annexb.find(b"\x00\x00\x00\x01", i + 4)
-    i = annexb.find(b"\x00\x00\x01")
-    while i != -1:
-        if i + 3 < len(annexb) and annexb[i + 3] & 0x1F == 5 and (
-            i == 0 or annexb[i - 1] != 0
-        ):
-            return True
-        i = annexb.find(b"\x00\x00\x01", i + 3)
-    return False
