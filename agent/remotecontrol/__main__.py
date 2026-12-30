@@ -24,6 +24,7 @@ from . import __version__
 from .beacon import lan_mac
 from .capture import MonitorError
 from .client import PhoneClient
+from .encoder import format_probe, probe_encoders
 from .host import Host, HostConfig
 from .inputs import InputEvent
 from .pairing import (
@@ -130,6 +131,13 @@ def _qr_address(bind: str) -> str:
 
 
 def cmd_host(args) -> int:
+    if getattr(args, "probe_encoders", False):
+        print(f"[probe] {args.width}x{args.height} @ {args.fps} fps, "
+              f"{args.bitrate // 1000} kbps", flush=True)
+        print(format_probe(probe_encoders(
+            args.width, args.height, args.fps, args.bitrate,
+        )), flush=True)
+        return 0
     if bool(args.relay) != bool(args.room):
         print("[host] use --relay HOST:PORT and --room CODE together", flush=True)
         return 2
@@ -463,6 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--injector", default="auto")
     h.add_argument("--code", default="")
     h.add_argument("--encoder", default="auto", help="auto, libx264, h264_qsv, h264_nvenc, h264_amf, h264_mf")
+    h.add_argument("--probe-encoders", action="store_true", help="time each encoder on a test pattern and exit (#91)")
     h.add_argument("--no-keep-awake", action="store_true", help="do not block laptop sleep")
     h.add_argument("--no-tray", action="store_true", help="do not show the Windows tray icon")
     h.add_argument("--lan-beacon", dest="lan_beacon", action="store_true", default=True, help="broadcast a LAN beacon so the phone can find this laptop")

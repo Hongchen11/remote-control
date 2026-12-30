@@ -62,6 +62,9 @@ ENCODER_OPTIONS = {
 # test on this laptop (it needs extradata/delay). It stays available by name.
 AUTO_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf")
 
+# Order for --probe-encoders (#91): every known H.264 encoder, then libx264.
+PROBE_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libx264")
+
 
 def _cv2():
     """OpenCV if it is installed (it comes with `dxcam[cv2]` on Windows)."""
@@ -125,6 +128,18 @@ class H264Encoder:
                 self._close_quietly()
         self._open("libx264")
         self.name = "libx264"
+
+    @classmethod
+    def measure(cls, name: str, width: int, height: int, fps: int = 30,
+                bitrate: int = 4_000_000, frames: int = 6) -> float:
+        """Open `name` (no fallback) and time `frames` encodes. Returns ms/frame."""
+        enc = cls(width, height, fps=fps, bitrate=bitrate, encoder=name)
+        try:
+            if enc.name != name:
+                raise RuntimeError(enc.fallback_reason or f"fell back to {enc.name}")
+            return enc._bench(name, frames)
+        finally:
+            enc.close()
 
     def _pattern(self) -> np.ndarray:
         """A desktop-like frame: smooth gradient, colour patch, text-like noise."""
@@ -237,6 +252,35 @@ class H264Encoder:
 
     def close(self) -> None:
         self._close_quietly()
+
+
+def probe_encoders(width: int = 1280, height: int = 720, fps: int = 30,
+                   bitrate: int = 4_000_000, frames: int = 6):
+    """Try each known encoder on a test pattern (#91). Never raises.
+
+    Returns a list of dicts: name, ok, ms (ms per frame, None if it failed),
+    error (text or None). The fastest encoder is the first `ok` one in order
+    of speed, low to high.
+    """
+    results = []
+    for name in PROBE_ORDER:
+        try:
+            ms = H264Encoder.measure(name, width, height, fps, bitrate, frames)
+            results.append({"name": name, "ok": True, "ms": round(ms, 2), "error": None})
+        except Exception as exc:
+            results.append({"name": name, "ok": False, "ms": None, "error": str(exc)})
+    return results
+
+
+def format_probe(results) -> str:
+    """One line per encoder: name, ok or no, ms per frame or the error."""
+    lines = []
+    for r in results:
+        if r["ok"]:
+            lines.append(f"{r['name']:<12} ok   {r['ms']:.2f} ms/frame")
+        else:
+            lines.append(f"{r['name']:<12} no   {r['error']}")
+    return "\n".join(lines)
 
 
 class H264Decoder:
