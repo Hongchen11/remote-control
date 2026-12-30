@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 
-from remotecontrol.beacon import format_beacon, parse_beacon
 from remotecontrol.__main__ import build_parser, cmd_pairing
+from remotecontrol.beacon import format_beacon, parse_beacon
 from remotecontrol.host import Host, HostConfig
 
 HOST_A = "0011223344556677"
@@ -291,7 +291,7 @@ def test_pairing_cli_saves_helper_port(tmp_path, monkeypatch, capsys):
     info = shown()
     assert info["helper_port"] == 0 and info["mac"] == FAKE_MAC
     # Bad values are rejected and nothing is saved.
-    out = capsys.readouterr().out
+    capsys.readouterr()
     assert cmd_pairing(build_parser().parse_args(["pairing", "--helper-port", "70000"])) == 2
     assert "--helper-port must be 0..65535" in capsys.readouterr().out
     assert (

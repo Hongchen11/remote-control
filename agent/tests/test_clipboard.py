@@ -8,6 +8,7 @@ import time
 import pytest
 
 from remotecontrol import clipboard as clipboard_mod
+from remotecontrol.client import PhoneClient
 from remotecontrol.clipboard import (
     ClipboardError,
     MemoryClipboard,
@@ -16,7 +17,6 @@ from remotecontrol.clipboard import (
     X11Clipboard,
     create_clipboard,
 )
-from remotecontrol.client import PhoneClient
 from remotecontrol.protocol import (
     CLIPBOARD_MAX_BYTES,
     CLIPBOARD_STATUS_ERROR,

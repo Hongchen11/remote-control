@@ -25,7 +25,6 @@ from remotecontrol.crypto import (  # noqa: E402
     derive_wake_key,
 )
 from remotecontrol.inputs import InputEvent, encode_input  # noqa: E402
-from remotecontrol.qr import make_qr_matrix, pairing_payload  # noqa: E402
 from remotecontrol.protocol import (  # noqa: E402
     T_HELLO,
     T_HELLO_ACK,
@@ -38,13 +37,13 @@ from remotecontrol.protocol import (  # noqa: E402
     fragment_frame,
     pack_clipboard_data,
     pack_idle,
+    pack_monitors_result,
     pack_power,
     pack_power_result,
-    pack_monitors_result,
-    unpack_monitors_result,
     pack_wake,
     pack_wake_ack,
 )
+from remotecontrol.qr import make_qr_matrix, pairing_payload  # noqa: E402
 
 CODE = "123456"
 HOST_ID_HEX = "0011223344556677"

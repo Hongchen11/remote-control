@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Ruff linting in CI (#197):** new `agent/pyproject.toml` with project metadata, pytest settings and Ruff config (E, F, I), plus `agent/requirements-dev.txt`; the Python CI job now runs `ruff check agent`. Unused imports and import order are fixed; long lines (E501) and ambiguous short names (E741) are ignored with reasons in the config. No runtime behaviour changes.
 
 - **Run logs for codec and FEC checks:** the host verbose log now prints the phone's `HELLO` capability flags and codec list, the chosen codec and encoder, and whether FEC is on. The Android app logs the chosen codec and caps flags, the first rendered frame and its MediaCodec MIME type, and each video fragment rebuilt by FEC. Checked on a real phone (HEVC playback and one lost fragment rebuilt); see `docs/TESTING.md`.
 - **Android HEVC and video loss repair (Phase 2):** the Android app lists H.265 in `HELLO` when the phone has an HEVC decoder, picks the codec from `HELLO_ACK` (H.264 fallback) and creates the MediaCodec decoder for that codec. It also advertises `CAP_FEC`, accepts `VIDEO_FEC` parity datagrams (0x17) and rebuilds one lost fragment from the parity XOR in `FrameReassembler`. It now also advertises `CAP_FEEDBACK` in `HELLO` (it was missing). 8 new JVM tests in `HevcFecTest.kt`; 85 JVM tests.

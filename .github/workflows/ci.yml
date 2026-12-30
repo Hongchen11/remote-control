@@ -23,11 +23,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: agent/requirements.txt
+          cache-dependency-path: agent/requirements-dev.txt
 
       - name: Install dependencies
-        run: python -m pip install -r agent/requirements.txt
+        run: python -m pip install -r agent/requirements-dev.txt
 
+      - name: Run Ruff
+        run: python -m ruff check agent
       - name: Run pytest
         working-directory: agent
         run: python -m pytest -q
