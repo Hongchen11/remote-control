@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
         val lanFallbackCheck = findViewById<CheckBox>(R.id.lanFallbackCheck)
         val connectButton = findViewById<Button>(R.id.connectButton)
         val scanQrButton = findViewById<Button>(R.id.scanQrButton)
+        val aboutButton = findViewById<Button>(R.id.aboutButton)
         val laptopsButton = findViewById<Button>(R.id.laptopsButton)
         val findButton = findViewById<Button>(R.id.findButton)
         val wakeButton = findViewById<Button>(R.id.wakeButton)
@@ -393,6 +395,8 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(this, QrScanActivity::class.java), REQUEST_QR_SCAN)
         }
 
+        aboutButton.setOnClickListener { showAbout() }
+
         connectButton.setOnClickListener {
             val host = hostInput.text.toString().trim()
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
@@ -575,6 +579,42 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_QR_SCAN = 42
+        private const val PROJECT_URL = "https://github.com/gaurav09x/remote-control"
+    }
+
+    /** App version name from the package, which matches versionName in build.gradle.kts. */
+    private fun appVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (_: Exception) {
+        "?"
+    }
+
+    /** About dialog: version, license note, project link and the help link (#186). */
+    private fun showAbout() {
+        val message = getString(R.string.about_version, appVersionName()) + "\n\n" +
+            getString(R.string.about_license) + "\n\n" +
+            getString(R.string.about_project)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.about_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.about_button_troubleshooting) { _, _ -> showHelp() }
+            .setNeutralButton(R.string.about_button_project) { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PROJECT_URL)))
+                } catch (_: Exception) {
+                }
+            }
+            .setNegativeButton(R.string.action_close, null)
+            .show()
+    }
+
+    /** In-app help dialog with the troubleshooting text. Text only, no web request (#186). */
+    private fun showHelp() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.help_title)
+            .setMessage(R.string.help_text)
+            .setPositiveButton(R.string.action_close, null)
+            .show()
     }
 
     /** Show the last ping and path of the given laptop, or hide the line (#140). */

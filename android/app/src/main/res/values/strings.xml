@@ -203,4 +203,14 @@
     <string name="qr_preview_start_failed">Could not start the camera preview.</string>
     <string name="notification_channel_name">Remote session</string>
     <string name="notification_text">Remote session is active</string>
+    <string name="action_about">About</string>
+    <string name="cd_about">About this app</string>
+    <string name="about_title">About RemoteControl</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_license">Free software under the MIT License. See the LICENSE file in the project.</string>
+    <string name="about_project">Project: https://github.com/gaurav09x/remote-control</string>
+    <string name="about_button_troubleshooting">Troubleshooting</string>
+    <string name="about_button_project">Project page</string>
+    <string name="help_title">Troubleshooting</string>
+    <string name="help_text" formatted="false">No host found?\n- Check the laptop and the phone are on the same network.\n- Check the host agent is running on the laptop.\n- Turn off client isolation (AP isolation) on the router if it is on.\n- Restart the host agent, then search again.\n\nConnection times out or the firewall blocks it?\n- Allow the host agent on private networks in the firewall.\n- Check that no other program uses the agent port.\n- Disconnect any VPN and try again.\n\nPairing code rejected?\n- Type the code shown by the host you want to control.\n- If the code leaked, run: pairing --rotate\n\nVideo is black but input works?\n- A lock screen, another user or a secure desktop prompt can blank the captured screen. Unlock the laptop and reconnect.\n\nHost or helper stops often?\n- See host.log and helper.log in %LOCALAPPDATA%\\RemoteControl on Windows, or ~/.config/remotecontrol on Linux.\n- Keep the laptop awake on AC power and use the watchdog script from the project.\n\nWake from sleep fails?\n- Check the wake helper is running and the phone is on the same Wi-Fi.\n- Wake-on-LAN works from sleep, not from a full shutdown.\n\nWindows firewall keeps asking?\n- Allow the agent on private networks and remove old allow rules.\n\nStill stuck?\nOpen an issue with your OS versions, network details and the exact error. Do not post pairing codes.</string>
 </resources>

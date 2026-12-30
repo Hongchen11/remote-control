@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Android About section (#186):** the main screen has an About button. It shows the app version from the package (same as `versionName` in `build.gradle.kts`), the MIT license note, the project URL, a Project page button that opens the repository, and a Troubleshooting button that opens an in-app help dialog with the text from `docs/TROUBLESHOOTING.md` (text only, no web request). All text is in `res/values/strings.xml`.
 - **Android text in string resources (#170):** all user-facing text in `activity_main.xml`, `activity_session.xml`, `MainActivity.kt`, `SessionActivity.kt`, `QrScanActivity.kt` and the session notification now comes from `res/values/strings.xml` (about 200 entries, with format placeholders for dynamic text). No user-facing English text is hardcoded in layouts or activities, so the app can be translated. Added missing content descriptions for the private-mode and quality buttons.
 - **Python tests on Windows CI (#120):** `.github/workflows/ci.yml` now has a `python-windows` job on `windows-latest` that installs `agent/requirements.txt` and runs `pytest`, next to the existing Linux job. The Windows-only code paths (`WinSendInput`, clipboard, DXGI) now run in CI.
 - **Relay end-to-end tests (#198):** new `agent/tests/test_relay_e2e.py` covers the host-to-client relay path with frames and input, rejects a wrong room and a wrong pairing code, and checks the host `--relay` / `--room` flags. No new dependency.
