@@ -2,9 +2,8 @@
 """Fail when a relative link in a Markdown file points to a missing file.
 
 Checks every .md file in the repository, except hidden folders. Links that
-start with http:, https:, mailto: or # are not file links and are skipped.
-External links are not checked here; the known external-link exceptions are
-listed in EXTERNAL_LINKS_IGNORED.
+start with http:, https:, mailto: or # are external links or anchors and are
+not checked.
 """
 from __future__ import annotations
 
@@ -13,11 +12,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# External links that are known and do not need a network check.
-EXTERNAL_LINKS_IGNORED = {
-    "https://github.com/gaurav09x/remote-control",
-    "https://github.com/gaurav09x/remote-control/releases",
-}
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 SKIP_PREFIX = ("http://", "https://", "mailto:", "#")
 
@@ -42,7 +36,7 @@ def relative_links(text: str) -> list[str]:
         if in_fence:
             continue
         for target in LINK.findall(line):
-            if target.startswith(SKIP_PREFIX) or target in EXTERNAL_LINKS_IGNORED:
+            if target.startswith(SKIP_PREFIX):
                 continue
             links.append(target.split("#", 1)[0])
     return [link for link in links if link]
