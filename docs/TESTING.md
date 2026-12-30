@@ -123,9 +123,10 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_caps.py` | 10 | Capability block in HELLO / HELLO_ACK (new and old forms), negotiation, reject reason byte, host and phone handshake |
 | `test_feedback.py` | 7 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 10 % change band, clamping and zero request, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
+| `test_rate_control.py` | 4 | Rate control: skip frame when the encode takes longer than a frame period, keyframe cooldown helper, stats report `frames_skipped`, many keyframe requests in 0.5 s give only a few forced keyframes |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 254 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 258 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
