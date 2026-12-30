@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- **Android reconnect loop while idle:** after 20 s without input the phone sends `T_IDLE(1)` and the host stops video on purpose, but the phone's 3 s "No video" watchdog did not know about idle, so it ended the session and the app reconnected every ~24-27 s. The watchdog now ignores idle time and gets a fresh 3 s window when input resumes. New `videoWatchdogExpired` helper and 2 tests in `IdleWatchdogTest.kt`; 87 JVM tests.
+
 - **Host writes host.log itself (#190):** the host entry point now appends its output to `host.log` next to `pairing.json` (the `RC_PAIRING_FILE` directory, else the app data directory), with a date and time per line, keeps the output on stdout, rotates to `host.log.1` when the file is over 5 MB, and replaces the pairing code with `<redacted>` in the log. Both stdout and stderr go to the log. `scripts/start_host.cmd` and the wake helper no longer redirect the host output to the log, so lines are not doubled. New tests in `test_pairing.py`.
 
 - **Input length checks for every event type (#139):** `decode_input` in `inputs.py` now raises `ValueError` for a short body on every event type (MOUSE_MOVE, MOUSE_BUTTON, WHEEL, KEY, KEY_EXT and TEXT), and for TEXT when the declared length is longer than the body. Before, only KEY_EXT had this check; the other types raised `struct.error` or `IndexError`. The host catches `ValueError` and ignores the packet, and an unknown input type is ignored too, so an old host drops a media key event without a crash. New tests in `test_inputs.py` (every type) and `test_e2e.py` (unknown and short input through a real session).
