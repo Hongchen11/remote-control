@@ -17,7 +17,6 @@ from remotecontrol.crypto import (
 )
 from remotecontrol.protocol import (
     HEADER_SIZE,
-    META_SIZE,
     T_HELLO,
     T_VIDEO,
     FrameReassembler,

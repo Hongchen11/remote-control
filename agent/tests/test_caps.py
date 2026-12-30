@@ -8,8 +8,8 @@ from remotecontrol.crypto import DIR_C2H, DIR_H2C, derive_master_key
 from remotecontrol.host import Host, HostConfig
 from remotecontrol.protocol import (
     CAP_AUDIO,
-    CAP_FEEDBACK,
     CAP_FEC,
+    CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CAPS_HEAD_SIZE,
     CODEC_H264,

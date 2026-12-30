@@ -5,18 +5,6 @@ import sys
 
 import pytest
 
-from remotecontrol.inputs import (
-    KEY_DOWN,
-    KEY_LEFT,
-    KEY_RETURN,
-    KEY_TAB,
-    MOD_ALT,
-    MOD_CTRL,
-    MOD_SHIFT,
-    MOD_SUPER,
-    MOUSE_LEFT,
-    InputEvent,
-)
 from remotecontrol.injector import (
     MODIFIER_KEYSYMS,
     MODIFIER_VKS,
@@ -27,6 +15,17 @@ from remotecontrol.injector import (
     create_injector,
     key_sequence,
     modifier_values,
+)
+from remotecontrol.inputs import (
+    KEY_DOWN,
+    KEY_LEFT,
+    KEY_RETURN,
+    KEY_TAB,
+    MOD_ALT,
+    MOD_CTRL,
+    MOD_SHIFT,
+    MOD_SUPER,
+    InputEvent,
 )
 
 

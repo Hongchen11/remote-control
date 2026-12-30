@@ -7,7 +7,7 @@ import socket
 import pytest
 
 from remotecontrol.crypto import DIR_C2H, DIR_H2C, derive_master_key
-from remotecontrol.pairing import save_pairing, rotate_code
+from remotecontrol.pairing import rotate_code, save_pairing
 from remotecontrol.protocol import (
     T_WAKE,
     T_WAKE_ACK,

@@ -8,26 +8,25 @@ from __future__ import annotations
 import hmac
 import secrets
 import socket
-import sys
 import struct
 import time
-from dataclasses import dataclass, field
-from typing import Callable, Dict,List, Optional
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional
 
+from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .crypto import (
     DIR_C2H,
     DIR_H2C,
-    ReplayError,
     derive_master_key,
     derive_relay_key,
     relay_room_auth,
 )
-from .encoder import H264Decoder, is_hevc_name
+from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
-from .adaptive import QUALITY_STEPS, AdaptiveBitrate
+from .net import open_udp, resolve_host
 from .protocol import (
-    CAP_FEEDBACK,
     CAP_FEC,
+    CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CODEC_H264,
     CODEC_HEVC,
@@ -44,13 +43,13 @@ from .protocol import (
     T_INPUT,
     T_INPUT_ACK,
     T_KEYFRAME_REQ,
-    T_PING,
-    T_PONG,
-    T_QUALITY,
-    T_POWER,
-    T_POWER_RESULT,
     T_MONITORS,
     T_MONITORS_RESULT,
+    T_PING,
+    T_PONG,
+    T_POWER,
+    T_POWER_RESULT,
+    T_QUALITY,
     T_ROTATE_CODE,
     T_ROTATE_CODE_RESULT,
     T_STATS,
@@ -59,20 +58,18 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
-    negotiate_caps,
     pack_hello,
-    pick_codec,
     pack_idle,
+    pack_power,
     pack_stats,
     parse_reject_reason,
-    unpack_hello_ack,
-    pack_power,
+    pick_codec,
     unpack_clipboard_data,
-    unpack_power_result,
-    unpack_monitors_result,
     unpack_header,
+    unpack_hello_ack,
+    unpack_monitors_result,
+    unpack_power_result,
 )
-from .net import open_udp, resolve_host
 from .relay import encode_control, parse_control
 from .stats import SessionStats
 

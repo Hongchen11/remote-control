@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remotecontrol-agent"
+version = "0.9.0"
+description = "Python host agent for RemoteControl"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "av>=18.1.1",
+    "cryptography>=43",
+    "numpy>=1.26",
+    "pillow>=10",
+    "mss>=10",
+    "dxcam[cv2]>=0.3.0; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["remotecontrol*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["real_kdf: keep the real PBKDF2 round count (host runs in a child process)"]
+filterwarnings = ["ignore::UserWarning", "ignore::DeprecationWarning"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = [
+    # Existing long lines are kept readable as-is; wrapping them would
+    # churn many files without changing behaviour.
+    "E501",
+    # Short names such as `l` are used for lengths in protocol code.
+    "E741",
+]

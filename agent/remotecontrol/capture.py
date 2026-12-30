@@ -16,9 +16,8 @@ import subprocess
 import sys
 import time
 from abc import ABC, abstractmethod
-from typing import Optional
-
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 
