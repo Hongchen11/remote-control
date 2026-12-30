@@ -113,24 +113,22 @@ def _spawn_host_detached() -> int:
     """Start the host as a detached process. Returns its process id."""
     agent_dir = Path(__file__).resolve().parent.parent
     cmd = _host_start_command()
-    log_path = default_pairing_path().with_name("host.log")
-    log_path.parent.mkdir(parents=True, exist_ok=True)
     creationflags = 0
     if sys.platform == "win32":
         creationflags = (
             getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             | getattr(subprocess, "DETACHED_PROCESS", 0)
         )
-    with open(log_path, "ab") as log:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(agent_dir),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            creationflags=creationflags,
-            close_fds=True,
-        )
+    # The host writes host.log itself, so its output is not redirected here.
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(agent_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+        close_fds=True,
+    )
     return proc.pid
 
 
