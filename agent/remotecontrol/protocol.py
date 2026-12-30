@@ -237,6 +237,14 @@ def negotiate_caps(client_caps, host_flags: int, host_codecs):
     return flags & host_flags, tuple(c for c in codecs if c in host_codecs)
 
 
+def pick_codec(caps) -> int:
+    """Video codec for a session. HEVC when both sides list it, else H.264."""
+    if caps is None:
+        return CODEC_H264
+    codecs = caps[1] if len(caps) > 1 else ()
+    return CODEC_HEVC if CODEC_HEVC in codecs else CODEC_H264
+
+
 def pack_hello_ack(width: int, height: int, fps: int, caps=None) -> bytes:
     """HELLO_ACK payload: screen block + optional chosen capabilities."""
     out = struct.pack("<HHHB", width, height, fps, 0)

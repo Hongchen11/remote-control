@@ -5,12 +5,13 @@ It is short on purpose. The code and the tests are the source of truth.
 
 ## Done
 
-- Python agent and reference phone client, with 258 automated tests.
+- Python agent and reference phone client, with 264 automated tests.
 - Native Android app, with 77 JVM tests. It runs on the Android 11 emulator and on real phones with Android 12 and 14.
 - Windows DXGI capture and SendInput, run on a real Windows 10 laptop.
 - Quality presets, encoder choice, auto-connect and auto-reconnect (v0.6.x).
 - CI, signed Android release builds and tagged releases with an APK.
 - Rate control: skip a frame when the last encode is too slow, and force keyframes at most every 0.25 s.
+- HEVC (H.265): the Python host and phone use HEVC when the phone lists it, with H.264 fallback; the Android app still sends H.264 only.
 - Encoder probe: `--probe-encoders` times NVENC, Quick Sync, AMF, Media Foundation and libx264 (#91).
 
 ## Next, not started

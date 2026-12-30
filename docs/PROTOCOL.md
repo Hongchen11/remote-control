@@ -126,8 +126,12 @@ offset size field
 - An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
   block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
   capabilities. Both cases keep the v1 behaviour.
-- This version advertises the feedback and reject reason flags and H.264. The
-  other flags and H.265 are reserved for later features.
+- This version advertises the feedback and reject reason flags, H.264 and
+  H.265 (HEVC). Audio, file transfer and FEC flags are reserved.
+- Codec choice: the host offers H.265 when the phone lists it and the host
+  encoder setting can do HEVC (HEVC names, or `auto`). If no HEVC encoder
+  opens, the host falls back to H.264 and drops H.265 from the session set.
+  HEVC keyframes are IDR or CRA slices (NAL types 19, 20, 21).
 
 `HELLO_REJECT` is the plaintext 20-byte header followed by one reason byte:
 `1` bad code, `2` busy, `3` waiting for approval on the laptop, `4` old
