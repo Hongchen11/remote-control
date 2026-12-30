@@ -142,20 +142,6 @@ class MainActivity : Activity() {
             statusText.text = getString(R.string.status_saved_loaded)
         }
 
-        fun validCodeAndHost(): Boolean {
-            val code = codeInput.text.toString().trim()
-            val hostId = hostIdInput.text.toString().trim().replace("-", "")
-            if (!MainForm.codeOk(code)) {
-                fail(codeInput, getString(R.string.status_enter_code_host))
-                return false
-            }
-            if (!MainForm.hostIdOk(hostId)) {
-                fail(hostIdInput, getString(R.string.status_bad_host_id))
-                return false
-            }
-            return true
-        }
-
         // Address used to reach the laptop and the wake helper: the Tailscale
         // address if set, else the laptop address field.
         fun reachHost(): String = checkWakeAddress(

@@ -652,7 +652,6 @@ class RemoteSession(
             d.submit(frame.data, frame.captureNs / 1000)
         } catch (_: Exception) {
             decodeErrors += 1
-            frameGate.onGap()
             recoverDecoder()
             return
         }

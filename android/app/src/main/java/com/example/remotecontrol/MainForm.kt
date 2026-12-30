@@ -8,20 +8,14 @@ enum class PlaceKind { TAILSCALE, HOST_PORT, HOST_ID }
 
 /** Pure form checks for the main screen. No Android framework, so JVM tests cover it. */
 object MainForm {
-    const val CODE_MIN = 6
-    const val CODE_MAX = 64
-
     /** Pairing code or token length is in range. */
-    fun codeOk(code: String): Boolean = code.trim().length in CODE_MIN..CODE_MAX
+    fun codeOk(code: String): Boolean = isValidCode(code)
 
     /** Host id is 16 hex characters, with or without dashes. */
-    fun hostIdOk(hostId: String): Boolean {
-        val id = hostId.trim().replace("-", "")
-        return id.length == 16 && id.all { it in "0123456789abcdefABCDEF" }
-    }
+    fun hostIdOk(hostId: String): Boolean = isValidHostId(hostId)
 
     /** UDP port is in range. */
-    fun portOk(port: Int): Boolean = port in 1..65535
+    fun portOk(port: Int): Boolean = parsePort(port.toString()) != null
 
     /** First bad field for Connect: host, port, code, host id, else NONE. */
     fun connectError(host: String, port: Int, code: String, hostId: String): MainError = when {
@@ -39,11 +33,6 @@ object MainForm {
         else -> PlaceKind.HOST_ID
     }
 }
-
-/**
- * Main-screen form rules (#208). Pure Kotlin, no Android views, so JVM tests
- * can cover every rule. MainActivity maps each error to a status message.
- */
 
 /** Error kinds of the main-screen form. */
 enum class FormError {
