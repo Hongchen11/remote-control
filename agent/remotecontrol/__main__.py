@@ -11,11 +11,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from . import __version__
 
@@ -199,11 +201,7 @@ def cmd_host(args) -> int:
         try:
             from .tray import WinTray
 
-            log_path = os.path.join(
-                os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-                "RemoteControl",
-                "host.log",
-            )
+            log_path = str(host_log_path())
 
             def _open_log() -> None:
                 if os.path.exists(log_path):
@@ -513,6 +511,63 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+HOST_LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_CODE_FIELD = re.compile(r'("code":\s*")[^"]*(")')
+
+
+def host_log_path() -> Path:
+    """host.log next to pairing.json (RC_PAIRING_FILE dir, else app data)."""
+    return default_pairing_path().with_name("host.log")
+
+
+def rotate_host_log(path: Path) -> None:
+    """Keep one old log file when host.log is over 5 MB."""
+    try:
+        if path.exists() and path.stat().st_size > HOST_LOG_MAX_BYTES:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except OSError:
+        pass
+
+
+class _HostLogTee:
+    """Write stdout to the terminal and host.log, with the pairing code hidden."""
+
+    def __init__(self, stream, log_file):
+        self._stream = stream
+        self._log = log_file
+
+    def write(self, text: str) -> int:
+        self._stream.write(text)
+        safe = LOG_CODE_FIELD.sub(r"\1<redacted>\2", text)
+        self._log.write(safe)
+        self._log.flush()
+        return len(text)
+
+    def flush(self) -> None:
+        self._stream.flush()
+        self._log.flush()
+
+    def isatty(self) -> bool:
+        return False
+
+
+def _run_host_with_log(args) -> int:
+    log_path = host_log_path()
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        rotate_host_log(log_path)
+        log = open(log_path, "a", encoding="utf-8")
+    except OSError:
+        return cmd_host(args)
+    old = sys.stdout
+    sys.stdout = _HostLogTee(old, log)
+    try:
+        return cmd_host(args)
+    finally:
+        sys.stdout = old
+        log.close()
+
+
 class _TimestampedStream:
     """Write each output line with a date and time prefix, for the log files."""
 
@@ -549,6 +604,9 @@ def main(argv=None) -> int:
         sys.stdout, _TimestampedStream
     ):
         sys.stdout = _TimestampedStream(sys.stdout)
+    if args.cmd == "host" and not getattr(args, "code", ""):
+        # The host writes host.log itself when it uses the saved pairing file.
+        return _run_host_with_log(args)
     return args.func(args)
 
 

@@ -214,6 +214,72 @@ def test_windows_dpapi_roundtrip(tmp_path):
     assert rotate_code(p)["host_id"] == info["host_id"]
 
 
+def test_host_log_path_follows_pairing_file(tmp_path, monkeypatch):
+    from remotecontrol.__main__ import host_log_path
+
+    monkeypatch.setenv("RC_PAIRING_FILE", str(tmp_path / "pairing.json"))
+    assert host_log_path() == tmp_path / "host.log"
+
+
+def test_host_log_rotates_over_5_mb(tmp_path):
+    from remotecontrol.__main__ import HOST_LOG_MAX_BYTES, rotate_host_log
+
+    log = tmp_path / "host.log"
+    log.write_bytes(b"x" * (HOST_LOG_MAX_BYTES + 1))
+    rotate_host_log(log)
+    assert not log.exists()
+    assert (tmp_path / "host.log.1").stat().st_size == HOST_LOG_MAX_BYTES + 1
+    log.write_bytes(b"y" * 10)
+    rotate_host_log(log)
+    assert log.exists() and not (tmp_path / "host.log.1").read_bytes().startswith(b"y")
+
+
+def test_host_log_hides_pairing_code():
+    from io import StringIO
+
+    from remotecontrol.__main__ import _HostLogTee
+
+    console, log = StringIO(), StringIO()
+    tee = _HostLogTee(console, log)
+    line = 'PAIRING {"host_id": "0011223344556677", "code": "secretcode123"}\n'
+    tee.write(line)
+    assert console.getvalue() == line
+    assert "secretcode123" not in log.getvalue()
+    assert '"code": "<redacted>"' in log.getvalue()
+    assert "0011223344556677" in log.getvalue()
+
+
+def test_host_cli_writes_host_log(tmp_path):
+    import subprocess
+
+    agent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pairing = tmp_path / "pairing.json"
+    env = dict(os.environ, RC_PAIRING_FILE=str(pairing))
+    proc = subprocess.run(
+        [
+            sys.executable, "-m", "remotecontrol", "host",
+            "--bind", "127.0.0.1", "--port", "0",
+            "--width", "160", "--height", "120", "--fps", "10",
+            "--capture", "synthetic", "--injector", "recording",
+            "--encoder", "libx264", "--no-keep-awake", "--no-tray",
+            "--no-lan-beacon", "--no-helper", "--no-update-check",
+            "--duration", "0.5",
+        ],
+        cwd=agent_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = tmp_path / "host.log"
+    assert log.exists()
+    text = log.read_text("utf-8")
+    assert "PAIRING" in text
+    code = read_pairing(pairing)["code"]
+    assert code not in text
+
+
 def test_helper_port_is_saved_and_kept_on_rotate(tmp_path):
     import pytest
 
