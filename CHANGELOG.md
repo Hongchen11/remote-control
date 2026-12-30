@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Encoder probe (#91):** `remotecontrol host --probe-encoders` times each H.264 encoder (NVENC, Quick Sync, AMF, Media Foundation, libx264) on a test pattern and prints ms per frame, or why the encoder failed. `probe_encoders()` and `format_probe()` in `encoder.py`, 3 new tests in `test_encoder_capture.py`.
 - **Link feedback and host bitrate control (Phase 1b):** the phone sends `STATS` every 250 ms with frames received, frames lost, jitter, decode time, RTT and the bitrate it asks for. The host keeps the last report (`client_feedback` in `stats_snapshot()`) and moves the encoder bitrate when the request differs by 10 % or more, clamped to 200 kbps..20 Mbps. Old hosts (no feedback flag) get no `STATS` packets. New helpers `pack_stats` / `unpack_stats` in `protocol.py` and `packStats` / `unpackStats` in `Protocol.kt`, new tests in `test_feedback.py` (7) and `FeedbackTest.kt` (3).
 - **Handshake capabilities and reject reason:** `HELLO` and `HELLO_ACK` can carry a capability block (protocol version, feature flags, codec list). The host answers with the set both sides support; an old phone or old host gets the v1 short form. `HELLO_REJECT` now carries one reason byte (bad code, busy, waiting for approval, old version). New helpers in `protocol.py` and `Protocol.kt`, new tests in `test_caps.py` (10) and `CapsTest.kt` (6).
 - **Release guide (#192):** new `docs/RELEASE.md` gives the numbered release checklist for maintainers, linked from `CONTRIBUTING.md` and `docs/ROADMAP.md`.

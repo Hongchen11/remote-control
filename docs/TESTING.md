@@ -86,7 +86,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_inputs.py` | 29 | Roundtrip for every event type, F13..F24 on KEY, media keys on KEY_EXT, text truncation at 64 bytes, unknown type, short body for each event type raises ValueError, text length check, dedupe in order/duplicates/reorder/old (#139) |
 
-| `test_encoder_capture.py` | 7 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection |
+| `test_encoder_capture.py` | 10 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection, encoder measure and probe order/errors (#91), `--probe-encoders` flag |
 
 | `test_injector.py` | 12 | Recorder, factory, X11 keysym -> Windows virtual-key map (F1..F12, F13..F24, media keys #139), non-Windows guard, bad backend, xdotool guard, modifier order and combos (Ctrl+C, Alt+Tab, Shift+Ctrl, Win/F keys) (#59) |
 
@@ -125,7 +125,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_feedback.py` | 7 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 10 % change band, clamping and zero request, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 251 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 254 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
