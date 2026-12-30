@@ -21,6 +21,12 @@ fun inputResendNs(pingMs: Double): Long {
     return max(INPUT_RESEND_MIN_NS, (pingMs * 1_000_000.0).toLong())
 }
 
+/** Video stall watchdog: true when no video arrived for 3 s and the phone
+ *  is not idle. While idle the host sends no frames on purpose (T_IDLE),
+ *  so the watchdog is off. */
+fun videoWatchdogExpired(nowNs: Long, lastVideoNs: Long, idle: Boolean): Boolean =
+    !idle && lastVideoNs > 0 && nowNs - lastVideoNs > 3_000_000_000L
+
 /**
  * Phone-side remote session: UDP transport, handshake, video reassembly and
  * MediaCodec decode, plus reliable-enough input sending. Protocol matches
@@ -129,6 +135,7 @@ class RemoteSession(
     private var inputLost = 0
     private var cursorUpdates = 0
     private var lastFrameId = -1
+    @Volatile
     private var lastVideoNs = 0L
     private var lastRenderedNs = 0L
     private var lastKeyframeReqNs = 0L
@@ -504,7 +511,7 @@ class RemoteSession(
                     // No video for 3 s: the path died (network switch, host
                     // restart, NAT reset). End this session so the Activity
                     // can reconnect.
-                    if (lastVideoNs > 0 && System.nanoTime() - lastVideoNs > 3_000_000_000L) {
+                    if (videoWatchdogExpired(System.nanoTime(), lastVideoNs, idle)) {
                         throw java.io.IOException("No video from the laptop for 3 seconds. Check the Wi-Fi connection.")
                     }
                     continue
@@ -746,6 +753,9 @@ class RemoteSession(
     private fun sendIdle(value: Boolean) {
         if (!keysReady) return
         idle = value
+        // While idle the host sends no video on purpose. On wake, start a
+        // fresh 3 s window so the host can send the first keyframe.
+        lastVideoNs = if (value) 0L else System.nanoTime()
         try {
             sendRaw(c2h.seal(T_IDLE, packIdle(value)))
         } catch (_: Exception) {
