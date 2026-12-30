@@ -164,6 +164,14 @@
             android:layout_marginTop="8dp"
             android:text="@string/action_scan_qr" />
 
+        <Button
+            android:id="@+id/aboutButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/action_about"
+            android:contentDescription="@string/cd_about" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
