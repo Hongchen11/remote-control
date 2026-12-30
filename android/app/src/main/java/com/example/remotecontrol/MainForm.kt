@@ -20,9 +20,7 @@ enum class FormError {
 }
 
 /** Result of one rule: a value, or an error for the status line. */
-data class FormResult<T>(val value: T? = null, val error: FormError? = null) {
-    val ok: Boolean get() = error == null
-}
+data class FormResult<T>(val value: T? = null, val error: FormError? = null)
 
 /** Parsed relay and room values. */
 data class RelayForm(val host: String, val port: Int, val room: String)

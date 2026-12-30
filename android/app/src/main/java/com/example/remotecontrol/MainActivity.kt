@@ -102,10 +102,9 @@ class MainActivity : Activity() {
 
         // Address used to reach the laptop and the wake helper: the Tailscale
         // address if set, else the laptop address field.
-        fun reachHost(): String {
-            val ts = tailscaleInput.text.toString().trim()
-            return if (ts.isNotEmpty()) ts else hostInput.text.toString().trim()
-        }
+        fun reachHost(): String = checkWakeAddress(
+            hostInput.text.toString(), tailscaleInput.text.toString()
+        ).value ?: ""
 
         fun saveCurrent() {
             val saved = savedFromForm(
@@ -234,25 +233,23 @@ class MainActivity : Activity() {
         laptopsButton.setOnClickListener { showLaptops() }
 
         fun openSession() {
-            val port = portInput.text.toString().trim().toIntOrNull() ?: 0
+            val port = parsePort(portInput.text.toString()) ?: 0
             // Optional relay fallback: the direct path is tried first.
             val relay = checkRelay(relayInput.text.toString(), roomInput.text.toString())
             if (relay.error != null) {
                 statusText.text = formMessage(relay.error)
                 return
             }
-            val relayHost = relay.value?.host ?: ""
-            val relayPort = relay.value?.port ?: 0
-            val roomText = relay.value?.room ?: ""
+            val form = relay.value ?: return
             statusText.text = getString(R.string.status_opening)
             val intent = Intent(this, SessionActivity::class.java).apply {
                 putExtra("host", reachHost())
                 putExtra("port", port)
                 putExtra("code", codeInput.text.toString().trim())
-                putExtra("host_id", hostIdInput.text.toString().trim().lowercase().replace("-", ""))
-                putExtra("relay_host", relayHost)
-                putExtra("relay_port", relayPort)
-                putExtra("room", roomText)
+                putExtra("host_id", cleanHostId(hostIdInput.text.toString()))
+                putExtra("relay_host", form.host)
+                putExtra("relay_port", form.port)
+                putExtra("room", form.room)
             }
             startActivity(intent)
         }
@@ -563,7 +560,7 @@ class MainActivity : Activity() {
     }
 
     /** Status message for a main-screen form error (#208). */
-    private fun formMessage(error: FormError?): String = getString(
+    private fun formMessage(error: FormError): String = getString(
         when (error) {
             FormError.BAD_ADDRESS_PORT -> R.string.status_bad_address_port
             FormError.CODE_AND_HOST -> R.string.status_enter_code_host
@@ -575,7 +572,6 @@ class MainActivity : Activity() {
             FormError.BAD_HELPER_PORT -> R.string.status_bad_helper_port
             FormError.BAD_MAC -> R.string.status_bad_mac
             FormError.BAD_UDP_PORT -> R.string.status_bad_udp_port
-            null -> R.string.status_bad_address_port
         }
     )
 
