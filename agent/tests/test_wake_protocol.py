@@ -28,7 +28,6 @@ from remotecontrol.protocol import (
     WakeChannel,
     pack_wake,
     pack_wake_ack,
-    unpack_header,
     unpack_wake,
     unpack_wake_ack,
 )

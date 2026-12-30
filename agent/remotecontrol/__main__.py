@@ -12,7 +12,6 @@ import argparse
 import json
 import os
 import re
-import secrets
 import socket
 import subprocess
 import sys
@@ -21,13 +20,12 @@ import time
 from pathlib import Path
 
 from . import __version__
-
 from .beacon import lan_mac
 from .capture import MonitorError
 from .client import PhoneClient
 from .encoder import format_probe, probe_encoders
 from .host import Host, HostConfig
-from .inputs import InputEvent
+from .net import format_hostport
 from .pairing import (
     acquire_instance_lock,
     default_pairing_path,
@@ -36,7 +34,6 @@ from .pairing import (
     set_helper_port,
     sync_pairing,
 )
-from .net import format_hostport, is_ipv6
 from .qr import lan_ipv4, lan_ipv6, pairing_payload, render_qr
 from .relay import RelayServer
 from .stats import SampleSet

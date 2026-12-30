@@ -16,7 +16,6 @@ from remotecontrol.host import Host, HostConfig
 from remotecontrol.injector import X11Xdotool, screen_point, virtual_desk
 from remotecontrol.inputs import InputEvent
 
-
 # The external screen stands left of the laptop screen and a little higher, so
 # its place has negative coordinates, as Windows gives them.
 LAPTOP = {"left": 0, "top": 0, "width": 1920, "height": 1080}

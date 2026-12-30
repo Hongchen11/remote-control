@@ -8,10 +8,10 @@ import pytest
 
 from remotecontrol.__main__ import _parse_hostport, _qr_address, _qr_bind, build_parser
 from remotecontrol.client import PhoneClient
+from remotecontrol.crypto import derive_master_key, derive_relay_key
 from remotecontrol.host import Host, HostConfig
 from remotecontrol.net import format_hostport, is_ipv6, normalize_addr, resolve_host
 from remotecontrol.qr import pairing_payload
-from remotecontrol.crypto import derive_master_key, derive_relay_key
 from remotecontrol.relay import RelayClient, RelayServer
 
 CODE = "123456"

@@ -35,3 +35,10 @@ Thanks for your interest. Issues and pull requests are welcome.
 
 Do not report security problems in a public issue. See
 [SECURITY.md](SECURITY.md).
+
+For Python changes, please also run the linter from the repository root:
+
+```bash
+python -m pip install -r agent/requirements-dev.txt
+python -m ruff check agent
+```

@@ -89,9 +89,8 @@ def test_pairing_page_fits_long_code_at_minimum_window_width():
     """The 26-character pairing token must not spill out of the card at 1000 px."""
     import re
 
-    from remotecontrol.window import CSS
-
     from remotecontrol.crypto import generate_pairing_code
+    from remotecontrol.window import CSS
 
     token = generate_pairing_code()
     assert len(token) == 26

@@ -7,8 +7,7 @@ import numpy as np
 
 from remotecontrol import client as client_mod
 from remotecontrol.client import PhoneClient
-from remotecontrol.encoder import H264Decoder, H264Encoder
-from remotecontrol.encoder import contains_hevc_keyframe, contains_idr
+from remotecontrol.encoder import H264Decoder, H264Encoder, contains_hevc_keyframe, contains_idr
 from remotecontrol.host import Host, HostConfig, host_codecs_for
 from remotecontrol.protocol import CODEC_H264, CODEC_HEVC, pick_codec
 

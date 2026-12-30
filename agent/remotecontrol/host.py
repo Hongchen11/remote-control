@@ -3,17 +3,16 @@ from __future__ import annotations
 
 import hmac
 import queue
-import secrets
-import sys
-from collections import deque
 import socket
 import struct
 import threading
 import time
 import warnings
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass
 from typing import Optional
 
+from .beacon import BEACON_PORT, format_beacon, lan_mac
 from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
 from .clipboard import ClipboardError, create_clipboard
 from .crypto import (
@@ -26,11 +25,6 @@ from .crypto import (
     new_host_id,
     relay_room_auth,
 )
-from .beacon import BEACON_PORT, format_beacon, lan_mac
-from .net import format_hostport, open_udp, resolve_host
-from .pairing import load_or_create_pairing, read_pairing, rotate_code
-from .power import run_power
-from .private_mode import PrivateMode
 from .encoder import H264Encoder, contains_hevc_keyframe, contains_idr, is_hevc_name
 from .injector import Injector, create_injector
 from .inputs import (
@@ -46,9 +40,13 @@ from .inputs import (
     InputDeduper,
     decode_input,
 )
+from .net import format_hostport, open_udp, resolve_host
+from .pairing import load_or_create_pairing, read_pairing, rotate_code
+from .power import run_power
+from .private_mode import PrivateMode
 from .protocol import (
-    CAP_FEEDBACK,
     CAP_FEC,
+    CAP_FEEDBACK,
     CAP_REJECT_REASON,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
@@ -56,46 +54,46 @@ from .protocol import (
     CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
+    REJECT_BAD_CODE,
+    STATS_BITRATE_MAX,
+    STATS_BITRATE_MIN,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
     T_CURSOR,
     T_HELLO,
     T_HELLO_ACK,
+    T_HELLO_REJECT,
+    T_IDLE,
     T_INPUT,
     T_INPUT_ACK,
-    T_HELLO_REJECT,
     T_KEYFRAME_REQ,
-    T_IDLE,
-    T_PING,
-    T_PONG,
-    T_PRIVATE,
-    T_QUALITY,
-    T_POWER,
-    T_POWER_RESULT,
     T_MONITORS,
     T_MONITORS_RESULT,
+    T_PING,
+    T_PONG,
+    T_POWER,
+    T_POWER_RESULT,
+    T_PRIVATE,
+    T_QUALITY,
     T_ROTATE_CODE,
     T_ROTATE_CODE_RESULT,
     T_STATS,
-    STATS_BITRATE_MAX,
-    STATS_BITRATE_MIN,
     WAKE_HELPER_PORT,
     Packet,
     ProtocolError,
     SecureChannel,
     fragment_frame,
+    negotiate_caps,
     pack_clipboard_data,
     pack_header,
     pack_hello_ack,
-    pick_codec,
-    pack_power_result,
     pack_monitors_result,
+    pack_power_result,
     pack_private,
     pack_reject_reason,
     parse_hello,
-    negotiate_caps,
-    REJECT_BAD_CODE,
+    pick_codec,
     truncate_utf8,
     unpack_header,
     unpack_idle,

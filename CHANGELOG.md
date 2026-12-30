@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Ruff linting in CI (#197):** new `agent/pyproject.toml` with project metadata, pytest settings and Ruff config (E, F, I), plus `agent/requirements-dev.txt`; the Python CI job now runs `ruff check agent`. Unused imports and import order are fixed; long lines (E501) and ambiguous short names (E741) are ignored with reasons in the config. No runtime behaviour changes.
 
 - **Android icon (Step E):** the Android app now has an adaptive launcher icon: the accent color as the background and one white screen shape with a pointer cut out, plus a monochrome layer for themed icons (`mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml`, `drawable/ic_launcher_foreground.xml`). `AndroidManifest.xml` now sets `android:icon` and `android:roundIcon`. The Android 15 phone check for the foreground service rules is still open.
 - **Android QR scan, dialogs and empty states (Step D):** the QR scan screen now follows the preview: dark top bar with a back button and the status line, a 230 dp frame with corner brackets and a slow scan line (`QrFrameView`, off when the phone animations are off), a footer note and a `Cancel` button. Problem messages use the danger color through `QrUi.kt`, and new `QrUiTest.kt` covers it (72 JVM tests). The About dialog uses a small layout (`dlg_about.xml`) and every dialog on the main and session screens uses the `HostDialog` dark theme. The main screen shows an empty-state card when no laptop is saved.
