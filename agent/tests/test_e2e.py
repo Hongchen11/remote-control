@@ -132,11 +132,16 @@ def test_loss_recovery_requests_keyframe():
     host.start()
     # Drop one fragment of one frame (frame 2). The following frames must
     # trigger a keyframe request, and the stream must recover.
+    # drop_fec also drops the frame's parity, so the lost fragment cannot be
+    # repaired and the keyframe fallback is what recovers the stream (#135).
     proxy = LossyProxy(
         host.address,
-        drop_fragment_index=1,
+        # Drop the first fragment (the repeat only covers the last one), and
+        # the parity datagram too, so the frame cannot be repaired.
+        drop_fragment_index=0,
         drop_every_nth_frame=2,
         max_drops=1,
+        drop_fec=True,
     ).start()
     c = _client(host, port=proxy.port)
     try:

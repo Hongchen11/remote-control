@@ -48,6 +48,7 @@ from .inputs import (
 )
 from .protocol import (
     CAP_FEEDBACK,
+    CAP_FEC,
     CAP_REJECT_REASON,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
@@ -106,7 +107,7 @@ from .relay import encode_control, parse_control
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
 
 # Rate control (Phase 2): forced keyframes are at least this far apart, so a
 # flood of keyframe requests cannot force a keyframe on every frame.
@@ -938,8 +939,12 @@ class Host:
     def _take_frame(self, frame_id: int, capture_ns: int, encode_ns: int, data: bytes, key: bool) -> None:
         with self._state_lock:
             client, chan = self.client_addr, self.h2c
+            caps = self.session_caps
         if client is None or chan is None:
             return
+        # Loss repair (#135): extra repeat + parity fragments only go to a
+        # phone that advertised CAP_FEC, so old phones see the old stream.
+        fec = bool(caps is not None and caps[0] & CAP_FEC)
         datagrams = fragment_frame(
             chan,
             frame_id,
@@ -950,6 +955,7 @@ class Host:
             self.height,
             key,
             self.cfg.mtu,
+            fec=fec,
         )
         for d in datagrams:
             self._send_to(client, d)

@@ -27,6 +27,7 @@ from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
     CAP_FEEDBACK,
+    CAP_FEC,
     CAP_REJECT_REASON,
     CODEC_H264,
     CODEC_HEVC,
@@ -76,7 +77,9 @@ from .relay import encode_control, parse_control
 from .stats import SessionStats
 
 # Capabilities the reference phone advertises in HELLO.
-CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
+# CAP_FEC: the phone can rebuild one lost video fragment from the host's
+# repeat and parity datagrams (#135).
+CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
 # The Python phone can decode HEVC too. Phones that cannot (Android today)
 # send H.264 only and the host keeps H.264 for them.
 CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
