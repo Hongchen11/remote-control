@@ -99,7 +99,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_security.py` | 4 | 128-bit base32 pairing token, PBKDF2 >= 600k rounds and token sensitivity, host strong token by default, failed-pairing IP lockout |
 
-| `test_pairing.py` | 12 | Saved pairing create/reuse/rotate, corrupt file, host survives client close and applies rotation, explicit code ignores the file, saved `helper_port` kept on rotate, DPAPI format with a fake protector, old plain file still reads, bad blob rejected, real Windows DPAPI roundtrip (#125) |
+| `test_pairing.py` | 16 | Saved pairing create/reuse/rotate, corrupt file, host survives client close and applies rotation, explicit code ignores the file, saved `helper_port` kept on rotate, DPAPI format with a fake protector, old plain file still reads, bad blob rejected, real Windows DPAPI roundtrip (#125), host.log path next to pairing.json, 5 MB rotation with one old file, pairing code hidden in the log, and a host CLI run that writes the log (#190) |
 
 | `test_features_060.py` | 8 | Encoder auto selection and fallback, quality preset changes fps and bitrate, instance lock, keep-awake, LAN beacon |
 
@@ -123,7 +123,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 230 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 234 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
@@ -340,7 +340,7 @@ receive time.
 
 
 
-- Python: installs `agent/requirements.txt` and runs `pytest`.
+- Python: installs `agent/requirements.txt`, runs `pytest`, checks the `docs/TESTING.md` test counts and checks docs links (`scripts/check_doc_links.py`).
 - Python (Windows): runs the same `pytest` on `windows-latest`, so the Windows-only code paths (SendInput, clipboard, DXGI) get exercise (#120).
 
 - Android: installs platform 35 and build-tools 35.0.0, then runs
