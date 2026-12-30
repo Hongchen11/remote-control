@@ -78,17 +78,18 @@ class MainActivity : Activity() {
         var currentKey = laptops.active
 
         fun fillFromSaved(saved: Saved) {
-            nameInput.setText(saved.name)
-            hostInput.setText(saved.host)
-            portInput.setText(saved.port.toString())
-            codeInput.setText(saved.code)
-            hostIdInput.setText(saved.hostId)
-            tailscaleInput.setText(saved.tailscale)
-            relayInput.setText(saved.relay)
-            roomInput.setText(saved.room)
-            macInput.setText(saved.mac)
-            helperPortInput.setText(saved.helperPort.toString())
-            lanFallbackCheck.isChecked = saved.lanFallback
+            val f = formFields(saved)
+            nameInput.setText(f.name)
+            hostInput.setText(f.host)
+            portInput.setText(f.port)
+            codeInput.setText(f.code)
+            hostIdInput.setText(f.hostId)
+            tailscaleInput.setText(f.tailscale)
+            relayInput.setText(f.relay)
+            roomInput.setText(f.room)
+            macInput.setText(f.mac)
+            helperPortInput.setText(f.helperPort)
+            lanFallbackCheck.isChecked = f.lanFallback
             // Last ping and path of this laptop (#140).
             showLastLink(saved)
         }
@@ -99,20 +100,6 @@ class MainActivity : Activity() {
             statusText.text = getString(R.string.status_saved_loaded)
         }
 
-        fun validCodeAndHost(): Boolean {
-            val code = codeInput.text.toString().trim()
-            val hostId = hostIdInput.text.toString().trim().replace("-", "")
-            if (code.length < 6 || code.length > 64) {
-                statusText.text = getString(R.string.status_enter_code_host)
-                return false
-            }
-            if (hostId.length != 16 || hostId.any { it !in "0123456789abcdefABCDEF" }) {
-                statusText.text = getString(R.string.status_bad_host_id)
-                return false
-            }
-            return true
-        }
-
         // Address used to reach the laptop and the wake helper: the Tailscale
         // address if set, else the laptop address field.
         fun reachHost(): String {
@@ -121,19 +108,18 @@ class MainActivity : Activity() {
         }
 
         fun saveCurrent() {
-            val helperPort = helperPortInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HELPER_PORT
-            val saved = Saved(
-                name = nameInput.text.toString().trim(),
-                host = hostInput.text.toString().trim(),
-                port = portInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HOST_PORT,
-                code = codeInput.text.toString().trim(),
-                hostId = hostIdInput.text.toString().trim().lowercase().replace("-", ""),
-                mac = macInput.text.toString().trim().lowercase(),
-                helperPort = helperPort,
-                tailscale = tailscaleInput.text.toString().trim(),
+            val saved = savedFromForm(
+                name = nameInput.text.toString(),
+                host = hostInput.text.toString(),
+                portText = portInput.text.toString(),
+                code = codeInput.text.toString(),
+                hostId = hostIdInput.text.toString(),
+                mac = macInput.text.toString(),
+                helperPortText = helperPortInput.text.toString(),
+                tailscale = tailscaleInput.text.toString(),
                 lanFallback = lanFallbackCheck.isChecked,
-                relay = relayInput.text.toString().trim(),
-                room = roomInput.text.toString().trim(),
+                relay = relayInput.text.toString(),
+                room = roomInput.text.toString(),
             )
             laptops = laptops.upsert(saved)
             currentKey = laptopKey(saved)
@@ -250,25 +236,14 @@ class MainActivity : Activity() {
         fun openSession() {
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
             // Optional relay fallback: the direct path is tried first.
-            val relayText = relayInput.text.toString().trim()
-            var relayHost = ""
-            var relayPort = 0
-            if (relayText.isNotEmpty()) {
-                val idx = relayText.lastIndexOf(':')
-                if (idx > 0) {
-                    relayHost = relayText.substring(0, idx).trim()
-                    relayPort = relayText.substring(idx + 1).trim().toIntOrNull() ?: 0
-                }
-                if (relayHost.isEmpty() || relayPort !in 1..65535) {
-                    statusText.text = getString(R.string.status_relay_bad)
-                    return
-                }
-            }
-            val roomText = roomInput.text.toString().trim()
-            if ((relayHost.isNotEmpty()) != roomText.isNotEmpty()) {
-                statusText.text = getString(R.string.status_relay_pair)
+            val relay = checkRelay(relayInput.text.toString(), roomInput.text.toString())
+            if (relay.error != null) {
+                statusText.text = formMessage(relay.error)
                 return
             }
+            val relayHost = relay.value?.host ?: ""
+            val relayPort = relay.value?.port ?: 0
+            val roomText = relay.value?.room ?: ""
             statusText.text = getString(R.string.status_opening)
             val intent = Intent(this, SessionActivity::class.java).apply {
                 putExtra("host", reachHost())
@@ -398,42 +373,47 @@ class MainActivity : Activity() {
         aboutButton.setOnClickListener { showAbout() }
 
         connectButton.setOnClickListener {
-            val host = hostInput.text.toString().trim()
-            val port = portInput.text.toString().trim().toIntOrNull() ?: 0
-            if (host.isEmpty() || port <= 0 || port > 65535) {
-                statusText.text = getString(R.string.status_bad_address_port)
+            val address = checkAddressPort(hostInput.text.toString(), portInput.text.toString())
+            if (address.error != null) {
+                statusText.text = formMessage(address.error)
                 return@setOnClickListener
             }
-            if (!validCodeAndHost()) return@setOnClickListener
+            val codeHost = checkCodeAndHost(codeInput.text.toString(), hostIdInput.text.toString())
+            if (codeHost.error != null) {
+                statusText.text = formMessage(codeHost.error)
+                return@setOnClickListener
+            }
             saveCurrent()
             openSession()
         }
 
         wakeButton.setOnClickListener {
-            val ts = tailscaleInput.text.toString().trim()
-            val wakeAddress = if (ts.isNotEmpty()) ts else hostInput.text.toString().trim()
-            if (wakeAddress.isEmpty()) {
-                statusText.text = getString(R.string.status_enter_wake_addr)
+            val wakeCheck = checkWakeAddress(hostInput.text.toString(), tailscaleInput.text.toString())
+            if (wakeCheck.error != null) {
+                statusText.text = formMessage(wakeCheck.error)
                 return@setOnClickListener
             }
-            if (!validCodeAndHost()) return@setOnClickListener
-            val helperPort = helperPortInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HELPER_PORT
-            if (helperPort == 0) {
-                statusText.text = getString(R.string.status_helper_off)
+            val wakeAddress = wakeCheck.value ?: ""
+            val codeHost = checkCodeAndHost(codeInput.text.toString(), hostIdInput.text.toString())
+            if (codeHost.error != null) {
+                statusText.text = formMessage(codeHost.error)
                 return@setOnClickListener
             }
-            if (helperPort !in 1..65535) {
-                statusText.text = getString(R.string.status_bad_helper_port)
+            val helper = checkHelperPort(helperPortInput.text.toString())
+            if (helper.error != null) {
+                statusText.text = formMessage(helper.error)
                 return@setOnClickListener
             }
-            val mac = macInput.text.toString().trim().lowercase()
-            if (mac.isNotEmpty() && !isValidMac(mac)) {
-                statusText.text = getString(R.string.status_bad_mac)
+            val helperPort = helper.value ?: DEFAULT_HELPER_PORT
+            val macCheck = checkMac(macInput.text.toString())
+            if (macCheck.error != null) {
+                statusText.text = formMessage(macCheck.error)
                 return@setOnClickListener
             }
-            val port = portInput.text.toString().trim().toIntOrNull() ?: 0
-            if (port <= 0 || port > 65535) {
-                statusText.text = getString(R.string.status_bad_udp_port)
+            val mac = macCheck.value ?: ""
+            val udpCheck = checkUdpPort(portInput.text.toString())
+            if (udpCheck.error != null) {
+                statusText.text = formMessage(udpCheck.error)
                 return@setOnClickListener
             }
             saveCurrent()
@@ -581,6 +561,23 @@ class MainActivity : Activity() {
         private const val REQUEST_QR_SCAN = 42
         private const val PROJECT_URL = "https://github.com/gaurav09x/remote-control"
     }
+
+    /** Status message for a main-screen form error (#208). */
+    private fun formMessage(error: FormError?): String = getString(
+        when (error) {
+            FormError.BAD_ADDRESS_PORT -> R.string.status_bad_address_port
+            FormError.CODE_AND_HOST -> R.string.status_enter_code_host
+            FormError.BAD_HOST_ID -> R.string.status_bad_host_id
+            FormError.RELAY_BAD -> R.string.status_relay_bad
+            FormError.RELAY_PAIR -> R.string.status_relay_pair
+            FormError.WAKE_ADDRESS -> R.string.status_enter_wake_addr
+            FormError.HELPER_OFF -> R.string.status_helper_off
+            FormError.BAD_HELPER_PORT -> R.string.status_bad_helper_port
+            FormError.BAD_MAC -> R.string.status_bad_mac
+            FormError.BAD_UDP_PORT -> R.string.status_bad_udp_port
+            null -> R.string.status_bad_address_port
+        }
+    )
 
     /** App version name from the package, which matches versionName in build.gradle.kts. */
     private fun appVersionName(): String = try {
