@@ -104,6 +104,102 @@ fun unpackPrivate(payload: ByteArray): Boolean {
     return payload[0].toInt() != 0
 }
 
+// Capabilities (HELLO / HELLO_ACK). The v1 handshake payload is one version
+// byte; a capability block may follow it. Mirrors protocol.py.
+const val CAPS_VERSION = 1
+const val CAPS_HEAD_SIZE = 6
+const val CAPS_MAX_CODECS = 8
+
+const val CAP_FEEDBACK = 0x01
+const val CAP_REJECT_REASON = 0x02
+const val CAP_AUDIO = 0x04
+const val CAP_FILE_TRANSFER = 0x08
+const val CAP_FEC = 0x10
+
+const val CODEC_H264 = 1
+const val CODEC_HEVC = 2
+
+const val REJECT_BAD_CODE = 1
+const val REJECT_BUSY = 2
+const val REJECT_APPROVAL = 3
+const val REJECT_OLD_VERSION = 4
+
+data class Caps(val flags: Int, val codecs: List<Int>)
+
+/** Capability block: <u8 version, u32 flags, u8 codec count, codecs>. */
+fun packCaps(flags: Int, codecs: List<Int> = listOf(CODEC_H264)): ByteArray {
+    val list = codecs.take(CAPS_MAX_CODECS)
+    val b = ByteArray(CAPS_HEAD_SIZE + list.size)
+    b[0] = CAPS_VERSION.toByte()
+    putU32(b, 1, flags)
+    b[5] = list.size.toByte()
+    for (i in list.indices) b[CAPS_HEAD_SIZE + i] = list[i].toByte()
+    return b
+}
+
+/** Capabilities from a block at [offset], or null when it is malformed. */
+fun unpackCaps(data: ByteArray, offset: Int = 0): Caps? {
+    if (data.size - offset < CAPS_HEAD_SIZE) return null
+    val version = data[offset].toInt() and 0xFF
+    val flags = u32(data, offset + 1)
+    val count = data[offset + 5].toInt() and 0xFF
+    if (version != CAPS_VERSION || count > CAPS_MAX_CODECS) return null
+    if (data.size - offset < CAPS_HEAD_SIZE + count) return null
+    val codecs = (0 until count).map { data[offset + CAPS_HEAD_SIZE + it].toInt() and 0xFF }
+    return Caps(flags, codecs)
+}
+
+/** HELLO payload: protocol version byte + capability block. */
+fun packHello(
+    flags: Int = CAP_FEEDBACK or CAP_REJECT_REASON,
+    codecs: List<Int> = listOf(CODEC_H264),
+): ByteArray = byteArrayOf(PROTO_VERSION.toByte()) + packCaps(flags, codecs)
+
+/** Returns (protocol version, caps); caps is null for an old phone. */
+fun parseHello(payload: ByteArray): Pair<Int, Caps?> {
+    if (payload.isEmpty()) return 0 to null
+    return (payload[0].toInt() and 0xFF) to unpackCaps(payload, 1)
+}
+
+/** Capabilities both sides support, or null when the phone sent none. */
+fun negotiateCaps(client: Caps?, hostFlags: Int, hostCodecs: List<Int>): Caps? {
+    if (client == null) return null
+    return Caps(client.flags and hostFlags, client.codecs.filter { it in hostCodecs })
+}
+
+/** HELLO_ACK payload: screen block + optional chosen capabilities. */
+fun packHelloAck(width: Int, height: Int, fps: Int, caps: Caps? = null): ByteArray {
+    val b = ByteArray(7)
+    putU16(b, 0, width)
+    putU16(b, 2, height)
+    putU16(b, 4, fps)
+    b[6] = 0
+    return if (caps == null) b else b + packCaps(caps.flags, caps.codecs)
+}
+
+data class HelloAck(val width: Int, val height: Int, val fps: Int, val caps: Caps?)
+
+/** Returns screen info and caps; caps is null for an old host. */
+fun unpackHelloAck(payload: ByteArray): HelloAck {
+    if (payload.size < 7) throw ProtocolException("short hello ack")
+    val caps = if (payload.size > 7) unpackCaps(payload, 7) else null
+    return HelloAck(u16(payload, 0), u16(payload, 2), u16(payload, 4), caps)
+}
+
+/** HELLO_REJECT reason byte, sent after the 20-byte plaintext header. */
+fun packRejectReason(reason: Int): ByteArray {
+    if (reason !in REJECT_BAD_CODE..REJECT_OLD_VERSION) {
+        throw ProtocolException("unknown reject reason $reason")
+    }
+    return byteArrayOf(reason.toByte())
+}
+
+/** Reason byte from a plaintext HELLO_REJECT datagram, or null for an old host. */
+fun parseRejectReason(datagram: ByteArray, offset: Int = 0, length: Int = datagram.size - offset): Int? {
+    if (length <= HEADER_SIZE) return null
+    return datagram[offset + HEADER_SIZE].toInt() and 0xFF
+}
+
 // Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text
 // is cut on a UTF-8 character boundary. Matches CLIPBOARD_MAX_BYTES in
 // protocol.py.

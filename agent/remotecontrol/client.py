@@ -26,6 +26,8 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
+    CAP_REJECT_REASON,
+    CODEC_H264,
     DEFAULT_MTU,
     HEADER_SIZE,
     T_CLIPBOARD_DATA,
@@ -34,6 +36,7 @@ from .protocol import (
     T_CURSOR,
     T_HELLO,
     T_HELLO_ACK,
+    T_HELLO_REJECT,
     T_IDLE,
     T_INPUT,
     T_INPUT_ACK,
@@ -53,7 +56,11 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
+    negotiate_caps,
+    pack_hello,
     pack_idle,
+    parse_reject_reason,
+    unpack_hello_ack,
     pack_power,
     unpack_clipboard_data,
     unpack_power_result,
@@ -64,7 +71,9 @@ from .net import open_udp, resolve_host
 from .relay import encode_control, parse_control
 from .stats import SessionStats
 
-HELLO_ACK_FMT = "<HHHB"
+# Capabilities the reference phone advertises in HELLO.
+CLIENT_CAPS_FLAGS = CAP_REJECT_REASON
+CLIENT_CODECS = (CODEC_H264,)
 
 INPUT_RESEND_MS = 30.0
 INPUT_MAX_ATTEMPTS = 6
@@ -141,6 +150,9 @@ class PhoneClient:
         self.h2c = SecureChannel(self.master, self.session, DIR_H2C)
         self.info = ClientInfo()
         self.connected = False
+        self.caps = None  # negotiated capabilities from HELLO_ACK
+        self.rejected = False
+        self.reject_reason = None
         self.reassembler = FrameReassembler()
         self.decoder: Optional[H264Decoder] = H264Decoder() if decode else None
 
@@ -173,7 +185,8 @@ class PhoneClient:
             return False
         if pkt.type != T_HELLO_ACK or len(payload) < 7:
             return False
-        w, h, fps, _ = struct.unpack_from(HELLO_ACK_FMT, payload, 0)
+        w, h, fps, caps = unpack_hello_ack(payload)
+        self.caps = caps
         self.info = ClientInfo(
             width=w, height=h, fps=fps,
             handshake_ms=(time.monotonic_ns() - t0) / 1e6,
@@ -238,6 +251,12 @@ class PhoneClient:
                 return False
             if addr != target:
                 continue
+            if len(data) >= HEADER_SIZE:
+                plain = unpack_header(data)
+                if plain.type == T_HELLO_REJECT and plain.session == self.session:
+                    self.rejected = True
+                    self.reject_reason = parse_reject_reason(data)
+                    return False
             if self._open_hello_ack(data, t0):
                 return True
 
@@ -251,7 +270,7 @@ class PhoneClient:
         """
         t0 = time.monotonic_ns()
         deadline = time.monotonic() + timeout_s
-        hello = self.c2h.seal(T_HELLO, b"\x01")
+        hello = self.c2h.seal(T_HELLO, pack_hello(CLIENT_CAPS_FLAGS, CLIENT_CODECS))
         if self.relay_addr is not None and self.room:
             self._join_relay(min(deadline, time.monotonic() + 1.0))
         direct = self.direct_addr or self.relay_host_addr
@@ -263,6 +282,8 @@ class PhoneClient:
                 self.host_addr = direct
                 self.path = "direct"
                 return True
+            if self.rejected:
+                return False
         if self.relay_addr is not None:
             if self._hello_on_path(hello, self.relay_addr, t0, deadline):
                 self.host_addr = self.relay_addr
