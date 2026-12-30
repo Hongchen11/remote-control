@@ -35,4 +35,5 @@ rem It starts in its own hidden process, so it stays up when the host exits.
 if not exist "%HELPER_OFF%" start "" /b wscript //nologo "%ROOT%\scripts\helper_hidden.vbs"
 
 rem Use --capture auto: DXGI (dxcam) first, mss when DXGI is not available.
-"%ROOT%\.venv\Scripts\python.exe" -u -m remotecontrol host --bind 0.0.0.0 --port 47800 --fps 60 --capture auto --injector win --monitor %MONITOR% %HELPER_FLAG% >> "%LOG%" 2>&1
+rem The host writes host.log itself, so do not redirect stdout to the log here.
+"%ROOT%\.venv\Scripts\python.exe" -u -m remotecontrol host --bind 0.0.0.0 --port 47800 --fps 60 --capture auto --injector win --monitor %MONITOR% %HELPER_FLAG%
