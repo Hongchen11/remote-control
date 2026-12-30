@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when docs/TESTING.md test counts drift from pytest collection.
-
-Note: Android JVM `@Test` counts under
-`android/app/src/test/java/com/example/remotecontrol/*.kt` are not verified
-by this script; keep them in sync in docs/TESTING.md, docs/PROTOCOL.md, and
-docs/ROADMAP.md when adding or removing Kotlin unit tests.
-"""
+"""Fail when docs/TESTING.md test counts drift from pytest and Android @Test counts."""
 import re
 import subprocess
 import sys
@@ -40,10 +34,38 @@ def collected_counts():
     return dict(counts)
 
 
+def documented_jvm_counts(text):
+    counts = {}
+    for name, count in re.findall(r"(\w+Test\.kt)`?\s*\((\d+) tests", text):
+        counts[name] = int(count)
+    total = re.search(r"Total\s+(\d+)\s+JVM tests", text)
+    return counts, int(total.group(1)) if total else None
+
+
+def collected_jvm_counts():
+    counts = {}
+    for path in sorted((ROOT / "android/app/src/test/java/com/example/remotecontrol").glob("*Test.kt")):
+        text = path.read_text(encoding="utf-8")
+        counts[path.name] = sum(1 for line in text.splitlines() if line.strip().startswith("@Test"))
+    return counts
+
+
 def main():
-    documented, documented_total = documented_counts(TESTING.read_text(encoding="utf-8"))
+    testing_text = TESTING.read_text(encoding="utf-8")
+    documented, documented_total = documented_counts(testing_text)
     collected = collected_counts()
     problems = []
+    jvm_documented, jvm_total = documented_jvm_counts(testing_text)
+    jvm_collected = collected_jvm_counts()
+    for name in sorted(set(jvm_documented) | set(jvm_collected)):
+        if jvm_documented.get(name) != jvm_collected.get(name):
+            problems.append(
+                f"{name}: TESTING.md says {jvm_documented.get(name, 'no count')} JVM tests, "
+                f"@Test count is {jvm_collected.get(name, 0)}"
+            )
+    jvm_sum = sum(jvm_collected.values())
+    if jvm_total != jvm_sum:
+        problems.append(f"JVM total: TESTING.md says {jvm_total}, @Test count is {jvm_sum}")
     for name in sorted(set(documented) | set(collected)):
         if documented.get(name) != collected.get(name):
             problems.append(
@@ -57,7 +79,10 @@ def main():
         print("docs/TESTING.md test counts are stale:")
         print("\n".join(problems))
         return 1
-    print(f"docs/TESTING.md test counts match pytest collection ({collected_total} tests).")
+    print(
+        f"docs/TESTING.md test counts match: {collected_total} pytest tests, "
+        f"{jvm_sum} Android JVM tests."
+    )
     return 0
 
 
