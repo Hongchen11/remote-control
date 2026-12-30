@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Fail when docs/TESTING.md test counts drift from pytest collection."""
+"""Fail when docs/TESTING.md test counts drift from pytest collection.
+
+Note: Android JVM `@Test` counts under
+`android/app/src/test/java/com/example/remotecontrol/*.kt` are not verified
+by this script; keep them in sync in docs/TESTING.md, docs/PROTOCOL.md, and
+docs/ROADMAP.md when adding or removing Kotlin unit tests.
+"""
 import re
 import subprocess
 import sys
