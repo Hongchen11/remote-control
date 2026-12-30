@@ -105,6 +105,24 @@ from .relay import encode_control, parse_control
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
 HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON
+
+# Rate control (Phase 2): forced keyframes are at least this far apart, so a
+# flood of keyframe requests cannot force a keyframe on every frame.
+KEYFRAME_COOLDOWN_S = 0.25
+
+
+def should_skip_frame(encode_ns: int, fps: int) -> bool:
+    """True when the last encode took longer than one frame period."""
+    if fps <= 0 or encode_ns <= 0:
+        return False
+    return encode_ns > 1_000_000_000 / fps
+
+
+def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_COOLDOWN_S) -> bool:
+    """True when a forced keyframe may go out now (cooldown has passed)."""
+    if last_key_at <= 0:
+        return True
+    return now - last_key_at >= cooldown
 HOST_CODECS = (CODEC_H264,)
 
 
@@ -239,6 +257,11 @@ class Host:
         self._pending_quality: Optional[tuple] = None
         # Phone rate request from T_STATS, applied by the video thread.
         self._pending_bitrate: Optional[int] = None
+        # Rate control (Phase 2): last encode time, last forced keyframe time
+        # and the count of frames dropped because the encoder was too slow.
+        self._last_encode_ns = 0
+        self._last_key_at = 0.0
+        self.frames_skipped = 0
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
@@ -1019,6 +1042,15 @@ class Host:
                 self._pending_bitrate = None
                 if target != self._bitrate:
                     self._apply_quality(self._quality_fps, target)
+            if should_skip_frame(self._last_encode_ns, self._quality_fps):
+                # Rate control: the last encode took longer than one frame
+                # period. Drop the queued frame and count it, so the backlog
+                # does not grow.
+                self._drain_capture_q()
+                with self.stats_lock:
+                    self.frames_skipped += 1
+                self._last_encode_ns = 0
+                continue
             pending_monitor = self._pending_monitor
             if pending_monitor is not None:
                 # Clear first so a pick made during the switch is not lost.
@@ -1037,13 +1069,16 @@ class Host:
 
             with self._keyframe_lock:
                 want_key = self._keyframe_wanted
-                self._keyframe_wanted = False
-            if want_key:
+            if want_key and keyframe_allowed(time.monotonic(), self._last_key_at):
+                with self._keyframe_lock:
+                    self._keyframe_wanted = False
+                self._last_key_at = time.monotonic()
                 self.encoder.force_keyframe()
 
             enc_t0 = time.monotonic_ns()
             packets = self.encoder.encode(frame)
             enc_t1 = time.monotonic_ns()
+            self._last_encode_ns = enc_t1 - enc_t0
             if not packets:
                 continue
             data = b"".join(packets)
@@ -1155,6 +1190,7 @@ class Host:
                 "avg_encode_ms": round(self.encode_ms_total / fs, 3) if fs else 0.0,
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
                 "keyframes_sent": self.keyframes_sent,
+                "frames_skipped": self.frames_skipped,
                 "paused": self._paused,
                 "inputs_applied": self.inputs_applied,
                 "inputs_duplicate": self.inputs_duplicate,
