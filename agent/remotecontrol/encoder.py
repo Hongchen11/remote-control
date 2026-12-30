@@ -55,12 +55,75 @@ ENCODER_OPTIONS = {
         "scenario": "display_remoting",
         "low_latency": "1",
     },
+    "libx265": {
+        "preset": "ultrafast",
+        "tune": "zerolatency",
+        "forced-idr": "1",
+        "x265-params": "log-level=error:bframes=0:rc-lookahead=0",
+    },
+    "hevc_nvenc": {
+        "preset": "p1",
+        "tune": "ull",
+        "rc": "cbr",
+        "bf": "0",
+        "rc-lookahead": "0",
+    },
+    "hevc_qsv": {
+        "preset": "veryfast",
+        "async_depth": "1",
+        "bf": "0",
+        "look_ahead": "0",
+    },
+    "hevc_amf": {
+        "usage": "ultralowlatency",
+        "quality": "speed",
+        "bf": "0",
+    },
 }
 
 # Order for "auto". Hardware first, then the software fallback (libx264).
 # h264_mf is left out on purpose: its keyframes did not decode alone in the
 # test on this laptop (it needs extradata/delay). It stays available by name.
 AUTO_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf")
+
+# Order for --probe-encoders (#91): every known H.264 encoder, then libx264.
+PROBE_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libx264")
+
+# HEVC encoders (Phase 2b). libx265 is the software fallback; libx264 stays
+# the last fallback when no HEVC encoder works.
+HEVC_ENCODERS = ("hevc_nvenc", "hevc_qsv", "hevc_amf", "libx265")
+HEVC_AUTO_ORDER = ("hevc_nvenc", "hevc_qsv", "hevc_amf")
+
+
+def is_hevc_name(name: str) -> bool:
+    return (name or "").strip().lower() in HEVC_ENCODERS
+
+
+def contains_hevc_keyframe(data: bytes) -> bool:
+    """True when an Annex B HEVC stream has an IDR or CRA slice.
+
+    HEVC NAL type = (first header byte >> 1) & 0x3F. Types 19 (IDR_W_RADL),
+    20 (IDR_N_LP) and 21 (CRA_NUT) start a picture that decodes alone.
+    """
+    n = len(data)
+    i = 0
+    while i + 4 < n:
+        if data[i] == 0 and data[i + 1] == 0:
+            if data[i + 2] == 1:
+                hdr = i + 3
+            elif data[i + 2] == 0 and data[i + 3] == 1:
+                hdr = i + 4
+            else:
+                i += 1
+                continue
+            if hdr + 1 < n:
+                nal_type = (data[hdr] >> 1) & 0x3F
+                if nal_type in (19, 20, 21):
+                    return True
+            i = hdr + 2
+            continue
+        i += 1
+    return False
 
 
 def _cv2():
@@ -81,6 +144,7 @@ class H264Encoder:
         bitrate: int = 4_000_000,
         gop: Optional[int] = None,
         encoder: str = "libx264",
+        codec: str = "h264",
     ):
         self.width = width
         self.height = height
@@ -93,14 +157,16 @@ class H264Encoder:
         self.codec = None
 
         wanted = (encoder or "auto").strip().lower()
+        want_hevc = (codec or "h264").strip().lower() == "hevc"
+        auto_order = (HEVC_AUTO_ORDER + ("libx265",)) if want_hevc else AUTO_ORDER
         if wanted in ("auto", ""):
             # Measure each usable encoder on a desktop-like pattern and take
             # the fastest. Hardware is not always faster: Intel QSV on a
             # software NV12 upload measured slower than libx264 on the test
             # laptop (21 ms vs 17 ms per 1080p frame).
-            best_name = "libx264"
+            best_name = None
             best_ms = float("inf")
-            for name in AUTO_ORDER + ("libx264",):
+            for name in auto_order:
                 try:
                     ms = self._bench(name)
                 except Exception as exc:  # missing hardware or rejected options
@@ -109,8 +175,13 @@ class H264Encoder:
                     continue
                 if ms < best_ms:
                     best_name, best_ms = name, ms
+            if best_name is None:
+                # No HEVC encoder worked: fall back to H.264 (libx264).
+                best_name = "libx264"
+                best_ms = self._bench("libx264")
             self._open(best_name)
             self.name = best_name
+            self.video_codec = "hevc" if is_hevc_name(best_name) else "h264"
             self.bench_ms = round(best_ms, 2)
             return
 
@@ -119,12 +190,26 @@ class H264Encoder:
             try:
                 self._open(name)
                 self.name = name
+                self.video_codec = "hevc" if is_hevc_name(name) else "h264"
                 return
             except Exception as exc:  # hardware missing or options rejected
                 self.fallback_reason = f"{name}: {exc}"
                 self._close_quietly()
         self._open("libx264")
         self.name = "libx264"
+        self.video_codec = "h264"
+
+    @classmethod
+    def measure(cls, name: str, width: int, height: int, fps: int = 30,
+                bitrate: int = 4_000_000, frames: int = 6) -> float:
+        """Open `name` (no fallback) and time `frames` encodes. Returns ms/frame."""
+        enc = cls(width, height, fps=fps, bitrate=bitrate, encoder=name)
+        try:
+            if enc.name != name:
+                raise RuntimeError(enc.fallback_reason or f"fell back to {enc.name}")
+            return enc._bench(name, frames)
+        finally:
+            enc.close()
 
     def _pattern(self) -> np.ndarray:
         """A desktop-like frame: smooth gradient, colour patch, text-like noise."""
@@ -167,7 +252,7 @@ class H264Encoder:
         codec.height = self.height
         codec.time_base = Fraction(1, self.fps)
         codec.framerate = Fraction(self.fps, 1)
-        codec.pix_fmt = "yuv420p" if name == "libx264" else "nv12"
+        codec.pix_fmt = "yuv420p" if name in ("libx264", "libx265") else "nv12"
         codec.bit_rate = self.bitrate
         codec.gop_size = self.gop
         codec.max_b_frames = 0
@@ -180,6 +265,14 @@ class H264Encoder:
         test = np.zeros((self.height, self.width, 3), dtype=np.uint8)
         try:
             self.encode(test)
+            if is_hevc_name(name):
+                # Some HEVC encoders (for example hevc_qsv on a machine without
+                # real Quick Sync) return tiny packets with no keyframe. Reject
+                # them here, so "auto" falls back to a working encoder.
+                self._force_key = True
+                blob = b"".join(self.encode(self._pattern()))
+                if not contains_hevc_keyframe(blob):
+                    raise RuntimeError("test encode produced no HEVC keyframe")
         except Exception as exc:
             raise RuntimeError(f"test encode failed: {exc}") from exc
         self._pts = 0
@@ -198,7 +291,7 @@ class H264Encoder:
         if frame_bgr.ndim == 2 or frame_bgr.shape[:2] != (self.height, self.width):
             # Already converted, or not the size this encoder was built for.
             return frame_bgr
-        if self.name == "libx264" and self.width % 2 == 0 and self.height % 2 == 0:
+        if self.name in ("libx264", "libx265") and self.width % 2 == 0 and self.height % 2 == 0:
             cv2 = _cv2()
             if cv2 is not None:
                 return cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2YUV_I420)
@@ -211,7 +304,7 @@ class H264Encoder:
             vf = av.VideoFrame.from_ndarray(frame, format="yuv420p")
         else:
             vf = av.VideoFrame.from_ndarray(frame, format="bgr24")
-            if self.name != "libx264":
+            if self.name not in ("libx264", "libx265"):
                 # Hardware encoders take NV12; swscale converts and uploads.
                 vf = vf.reformat(format="nv12")
         vf.pts = self._pts
@@ -239,11 +332,41 @@ class H264Encoder:
         self._close_quietly()
 
 
-class H264Decoder:
-    """Software H.264 decoder. Android uses MediaCodec low-latency instead."""
+def probe_encoders(width: int = 1280, height: int = 720, fps: int = 30,
+                   bitrate: int = 4_000_000, frames: int = 6):
+    """Try each known encoder on a test pattern (#91). Never raises.
 
-    def __init__(self):
-        self.codec = av.CodecContext.create("h264", "r")
+    Returns a list of dicts: name, ok, ms (ms per frame, None if it failed),
+    error (text or None). The fastest encoder is the first `ok` one in order
+    of speed, low to high.
+    """
+    results = []
+    for name in PROBE_ORDER:
+        try:
+            ms = H264Encoder.measure(name, width, height, fps, bitrate, frames)
+            results.append({"name": name, "ok": True, "ms": round(ms, 2), "error": None})
+        except Exception as exc:
+            results.append({"name": name, "ok": False, "ms": None, "error": str(exc)})
+    return results
+
+
+def format_probe(results) -> str:
+    """One line per encoder: name, ok or no, ms per frame or the error."""
+    lines = []
+    for r in results:
+        if r["ok"]:
+            lines.append(f"{r['name']:<12} ok   {r['ms']:.2f} ms/frame")
+        else:
+            lines.append(f"{r['name']:<12} no   {r['error']}")
+    return "\n".join(lines)
+
+
+class H264Decoder:
+    """Software H.264 / HEVC decoder. Android uses MediaCodec low-latency instead."""
+
+    def __init__(self, codec: str = "h264"):
+        self.codec_name = "hevc" if (codec or "h264").strip().lower() == "hevc" else "h264"
+        self.codec = av.CodecContext.create(self.codec_name, "r")
         self.codec.options = {"flags": "low_delay", "threads": "1"}
         self.codec.open()
         self.last_frame: Optional[np.ndarray] = None

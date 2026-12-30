@@ -86,7 +86,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_inputs.py` | 29 | Roundtrip for every event type, F13..F24 on KEY, media keys on KEY_EXT, text truncation at 64 bytes, unknown type, short body for each event type raises ValueError, text length check, dedupe in order/duplicates/reorder/old (#139) |
 
-| `test_encoder_capture.py` | 7 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection |
+| `test_encoder_capture.py` | 10 | Synthetic frame shape and change, encoder/decoder roundtrip, first frame is IDR, later frames not IDR, decoded image quality (mean abs error < 30), forced keyframe, IDR detection, encoder measure and probe order/errors (#91), `--probe-encoders` flag |
 
 | `test_injector.py` | 12 | Recorder, factory, X11 keysym -> Windows virtual-key map (F1..F12, F13..F24, media keys #139), non-Windows guard, bad backend, xdotool guard, modifier order and combos (Ctrl+C, Alt+Tab, Shift+Ctrl, Win/F keys) (#59) |
 
@@ -121,9 +121,14 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_clipboard.py` | 12 | Clipboard text limits, UTF-8-safe truncation, data round-trip and bad payloads, unavailable-clipboard reporting, host set/get and truncation, Wayland backend (`wl-copy` / `wl-paste`) selection, missing tools and calls (#132) |
 | `test_power.py` | 5 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host and host failure status |
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
+| `test_caps.py` | 10 | Capability block in HELLO / HELLO_ACK (new and old forms), negotiation, reject reason byte, host and phone handshake |
+| `test_feedback.py` | 7 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 10 % change band, clamping and zero request, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
+| `test_rate_control.py` | 4 | Rate control: skip frame when the encode takes longer than a frame period, keyframe cooldown helper, stats report `frames_skipped`, many keyframe requests in 0.5 s give only a few forced keyframes |
+| `test_hevc.py` | 6 | HEVC: libx265 encode/decode roundtrip and keyframe detection, H.264 fallback for a bad HEVC encoder name, HEVC keyframe NAL types 19-21, codec pick and host codec list, Python phone gets HEVC from an auto host, H.264-only phone keeps H.264 |
+| `test_fec.py` | 5 | Video loss repair: no FEC keeps the old packet count, FEC adds a repeated last fragment and one parity datagram, parity rebuilds a lost first, middle or last fragment, a lost fragment without parity is still lost, two lost fragments are not recovered |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 
-Total: 234 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 269 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
@@ -144,7 +149,7 @@ Total: 234 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 
-`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (7 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118), plus `MainFormTest.kt` (9 tests) for the main-screen form rules (#208): port, pairing code length, host id, relay and room, MAC, helper port, wake address, saved laptop defaults and cleanup, and filling the form from an old saved entry. Total 68 JVM tests.
+`android/app/src/test/java/.../ProtocolVectorsTest.kt` (23 tests, including the media key `EV_KEY_EXT` vector #139) against vectors produced by the Python code, `AdaptiveBitrateTest.kt` (5 tests) for the adaptive bitrate step logic, plus `WakeUnitTest.kt` (6 tests) for the beacon parser, MAC check and Wake-on-LAN magic packet (102 bytes: 6 x 0xFF + MAC repeated 16 times), plus `QrUnitTest.kt` (5 tests) for the QR pairing text parser (IPv4, host name and bracketed IPv6 hosts #126) and the pure-Kotlin QR decoder against Python-generated matrices, plus `InputResendTest.kt` (2 tests) for the input resend delay (#48), plus `LinkStatsTest.kt` (9 tests) for the connection report jitter and score (#49), the text of the diagnostics block (#56) and the last ping and path line on the main screen (#140), plus `LaptopListTest.kt` (7 tests) for the saved laptop list (#24): add/replace by host id, select, rename, delete, JSON roundtrip and old single-laptop migration, and the saved last ping and path (#140) and chosen monitor per laptop (#136), plus `QualityIndexTest.kt` (2 tests) for the remembered quality preset bounds (#118), plus `MainFormTest.kt` (9 tests) for the main-screen form rules (#208): port, pairing code length, host id, relay and room, MAC, helper port, wake address, saved laptop defaults and cleanup, and filling the form from an old saved entry. , and the pure-Kotlin `CapsTest.kt` (6 tests) for the capability block, HELLO / HELLO_ACK parsing, negotiation and the reject reason byte, and `FeedbackTest.kt` (3 tests) for the STATS feedback packet payload, clamping and short payload. Total 77 JVM tests.
 
 
 - PBKDF2 master key, HKDF direction keys (exact hex match)
