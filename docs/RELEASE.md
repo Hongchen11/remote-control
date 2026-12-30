@@ -86,10 +86,11 @@ In GitHub Actions, open **Release** (`Signed release APK`). It runs on the
 5. Publishes the GitHub release with `app-release.apk` and generated release
    notes.
 
-If the job fails on the secret check, set the missing repository secrets. The
-names are `KEYSTORE_BASE64`, `RC_STORE_PASSWORD` and `RC_KEY_PASSWORD`. The
-values are private; never commit them or paste them in an issue. The local
-keystore file `android/remotecontrol-release.jks` is not in the repository.
+If the job fails on the secret check, set the missing repository secrets in
+GitHub under **Settings > Secrets and variables > Actions**. The names are
+`KEYSTORE_BASE64`, `RC_STORE_PASSWORD` and `RC_KEY_PASSWORD`. The values are
+private; never commit them or paste them in an issue. The local keystore file
+`android/remotecontrol-release.jks` is not in the repository.
 
 ## 9. Check the release and the APK
 
