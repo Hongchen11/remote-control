@@ -565,6 +565,7 @@ Test environment and fixes found by running the app.
 
 ### Added
 
+- **Advanced field help text (#201):** each field in the collapsed Advanced section on the Android main screen now has a short explanation under it, as a string resource.
 - **Android connecting state and Retry (#183):** while a session connects, the session screen shows a centered progress spinner, the laptop name and a short phase message (finding the laptop, handshake, waiting for the first frame). The overlay hides when the first decoded frame is on screen. On a pairing error the screen no longer closes by itself; it shows the error with a Retry button.
 - **Android session path label (#182):** the session top bar shows a small `Direct` or `Relay` chip next to the connection pill when a session is connected. It hides on disconnect and with the controls.
 - **Android stats and quality label (#177):** the stats overlay now shows two short lines (fps, kbps, drop, keyframes, ping and input RTT) instead of the full block. The full stats text is in the Connection report dialog with the Report button. The quality button shows the preset, the current FPS and the current bitrate.
