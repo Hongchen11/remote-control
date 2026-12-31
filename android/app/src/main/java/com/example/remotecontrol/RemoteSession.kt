@@ -46,6 +46,12 @@ class RemoteSession(
         fun onConnected(width: Int, height: Int, fps: Int, handshakeMs: Double)
         fun onStats(text: String)
 
+        /** The first decoded frame is on screen. */
+        fun onFirstFrame() {}
+
+        /** The HELLO / HELLO_ACK handshake started. */
+        fun onHandshake() {}
+
         /** Reply to requestClipboard(): status 0 = ok, 1 = laptop clipboard unavailable. */
         fun onClipboard(status: Int, text: String)
 
@@ -429,6 +435,7 @@ class RemoteSession(
     }
 
     private fun handshake(): Handshake {
+        listener.onHandshake()
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
         val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, clientCodecs(hevcSupported)))
@@ -675,6 +682,7 @@ class RemoteSession(
                 "first frame rendered decoder=${decoder?.mime ?: "?"} " +
                     "size=${frame.width}x${frame.height} key=${frame.keyframe}",
             )
+            listener.onFirstFrame()
         }
         statsFrames += 1
         statsBytes += frame.data.size

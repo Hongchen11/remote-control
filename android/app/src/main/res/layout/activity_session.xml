@@ -51,6 +51,51 @@
             android:textColor="@color/rc_text" />
     </LinearLayout>
 
+    <!-- Connecting state: laptop name, phase message and Retry on error (#183). -->
+    <LinearLayout
+        android:id="@+id/connectOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/space_6">
+
+        <ProgressBar
+            android:id="@+id/connectProgress"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:indeterminate="true" />
+
+        <TextView
+            android:id="@+id/connectName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_3"
+            android:textColor="@color/rc_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/connectMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_1"
+            android:gravity="center"
+            android:text="@string/status_connecting"
+            android:textColor="@color/rc_dim"
+            android:textSize="@dimen/text_cap" />
+
+        <Button
+            android:id="@+id/connectRetry"
+            style="@style/ButtonPrimary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_3"
+            android:minWidth="120dp"
+            android:text="@string/action_retry"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/controls"
         android:layout_width="match_parent"
