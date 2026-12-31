@@ -569,6 +569,7 @@ Test environment and fixes found by running the app.
 - **Android session path label (#182):** the session top bar shows a small `Direct` or `Relay` chip next to the connection pill when a session is connected. It hides on disconnect and with the controls.
 - **Android stats and quality label (#177):** the stats overlay now shows two short lines (fps, kbps, drop, keyframes, ping and input RTT) instead of the full block. The full stats text is in the Connection report dialog with the Report button. The quality button shows the preset, the current FPS and the current bitrate.
 - **Android key row groups (#194):** the session keyboard row is split into labelled groups: Modifiers, F1-F12, F13-F24, Media and Info (Copy info), with a gap between groups. Key codes, order and labels are unchanged; the row still scrolls sideways.
+- **Android large session controls (#188):** Send, Enter, Esc and the zoom buttons now use larger 56 dp targets (`KeyButtonLarge`, `KeyButtonPrimaryLarge`) than the other session buttons. Every button keeps at least the 48 dp minimum target.
 
 - **Test environment** (Linux VM, no root): `scripts/test_env.sh` downloads and
   sets up the toolchain, an Xvfb virtual display, Android 11 (API 30) emulator
