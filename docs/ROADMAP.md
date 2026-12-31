@@ -19,7 +19,14 @@ It is short on purpose. The code and the tests are the source of truth.
 
 - Run the app on a real phone with Android 15, for its foreground-service rules.
 - Relay: NAT hole punching.
-- Pairing: forward secrecy, a PAKE, and authentication for relay control messages. (QR pairing is in 0.7.0.)
+- Pairing: forward secrecy, a PAKE, and authentication for relay control messages. (QR pairing is in 0.7.0.) Design note: [PAKE_DESIGN.md](PAKE_DESIGN.md). Implementation tasks that follow:
+  - Add a capability flag (for example 0x20) for PAKE / forward secrecy in the handshake.
+  - CPace over X25519 inside `HELLO` / `HELLO_ACK`, with fallback to the current PBKDF2 path.
+  - Derive session keys from the CPace shared secret instead of the PBKDF2 master key.
+  - Update `docs/PROTOCOL.md`, `docs/protocol_vectors.json`, `tools/gen_vectors.py` and the Android parity tests.
+  - Decide whether relay room binding and wake keys stay on PBKDF2 or move to a code-derived key.
+  - Check X25519 support on Android API 28; fall back to P-256 + SPAKE2 if needed.
+  - Update `docs/ARCHITECTURE.md` and the README known-limits line to drop "no forward secrecy and no PAKE".
 
 ## Good first tasks
 
