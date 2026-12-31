@@ -2,6 +2,17 @@
 
 Thanks for your interest. Issues and pull requests are welcome.
 
+## Pull requests and required checks
+
+`main` is protected. Send all changes as a pull request. Direct pushes to
+`main` are blocked. A pull request can merge only after these required
+checks pass:
+
+- `Python tests`
+- `Android build and unit tests`
+
+Keep your branch up to date with `main` before you merge.
+
 ## Before you open a pull request
 
 1. Keep the change focused. One topic per pull request.
@@ -29,6 +40,7 @@ Thanks for your interest. Issues and pull requests are welcome.
 - Python: standard library where possible, type hints, small functions.
 - Kotlin: plain Android framework, no new runtime dependencies without a good
   reason.
+- Android UI: follow the [Android design guide](docs/ANDROID_DESIGN.md).
 - Comments explain why, not what.
 
 ## Security
