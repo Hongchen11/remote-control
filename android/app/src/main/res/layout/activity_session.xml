@@ -157,7 +157,7 @@
 
                 <Button
                     android:id="@+id/sendTextButton"
-                    style="@style/KeyButtonPrimary"
+                    style="@style/KeyButtonPrimaryLarge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/space_2"
@@ -246,7 +246,7 @@
 
                     <Button
                         android:id="@+id/escButton"
-                        style="@style/KeyButton"
+                        style="@style/KeyButtonLarge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
@@ -264,7 +264,7 @@
 
                     <Button
                         android:id="@+id/enterButton"
-                        style="@style/KeyButton"
+                        style="@style/KeyButtonLarge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
@@ -291,7 +291,7 @@
 
                     <Button
                         android:id="@+id/zoomOutButton"
-                        style="@style/KeyButton"
+                        style="@style/KeyButtonLarge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
@@ -315,7 +315,7 @@
 
                     <Button
                         android:id="@+id/zoomInButton"
-                        style="@style/KeyButton"
+                        style="@style/KeyButtonLarge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
