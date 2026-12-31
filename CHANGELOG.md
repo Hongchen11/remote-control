@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Torch button on the QR scan screen (#119):** `QrScanActivity` now has a Torch button in the bottom row. It turns the camera flash on and off through `FLASH_MODE_TORCH` in the preview request. It stays disabled until the camera preview is ready, and reads **No flash** when the phone has no flash. The torch turns off in `onPause` and when the scan succeeds. The square viewfinder frame from #178 marks where to put the QR code.
 - **Ruff linting in CI (#197):** new `agent/pyproject.toml` with project metadata, pytest settings and Ruff config (E, F, I), plus `agent/requirements-dev.txt`; the Python CI job now runs `ruff check agent`. Unused imports and import order are fixed; long lines (E501) and ambiguous short names (E741) are ignored with reasons in the config. No runtime behaviour changes.
 
 - **Android icon (Step E):** the Android app now has an adaptive launcher icon: the accent color as the background and one white screen shape with a pointer cut out, plus a monochrome layer for themed icons (`mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml`, `drawable/ic_launcher_foreground.xml`). `AndroidManifest.xml` now sets `android:icon` and `android:roundIcon`. The Android 15 phone check for the foreground service rules is still open.
@@ -564,6 +565,12 @@ host on the real Windows PC.
 Test environment and fixes found by running the app.
 
 ### Added
+
+- **Android connecting state and Retry (#183):** while a session connects, the session screen shows a centered progress spinner, the laptop name and a short phase message (finding the laptop, handshake, waiting for the first frame). The overlay hides when the first decoded frame is on screen. On a pairing error the screen no longer closes by itself; it shows the error with a Retry button.
+- **Android session path label (#182):** the session top bar shows a small `Direct` or `Relay` chip next to the connection pill when a session is connected. It hides on disconnect and with the controls.
+- **Android stats and quality label (#177):** the stats overlay now shows two short lines (fps, kbps, drop, keyframes, ping and input RTT) instead of the full block. The full stats text is in the Connection report dialog with the Report button. The quality button shows the preset, the current FPS and the current bitrate.
+- **Android key row groups (#194):** the session keyboard row is split into labelled groups: Modifiers, F1-F12, F13-F24, Media and Info (Copy info), with a gap between groups. Key codes, order and labels are unchanged; the row still scrolls sideways.
+- **Android large session controls (#188):** Send, Enter, Esc and the zoom buttons now use larger 56 dp targets (`KeyButtonLarge`, `KeyButtonPrimaryLarge`) than the other session buttons. Every button keeps at least the 48 dp minimum target.
 
 - **Test environment** (Linux VM, no root): `scripts/test_env.sh` downloads and
   sets up the toolchain, an Xvfb virtual display, Android 11 (API 30) emulator

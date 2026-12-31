@@ -69,10 +69,19 @@ class SessionActivity : Activity() {
     private var zoomShown = 100
     private lateinit var session: RemoteSession
     private var qualityButton: Button? = null
+    // #177: full stats text for the report dialog; the overlay shows two short lines.
+    private var fullStats = ""
     private var privateButton: Button? = null
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
+    // #183: connecting overlay with the laptop name, phase text and Retry.
+    private lateinit var connectOverlay: View
+    private lateinit var connectProgress: View
+    private lateinit var connectName: TextView
+    private lateinit var connectMessage: TextView
+    private lateinit var connectRetry: Button
+    private var sessionPath: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -197,6 +206,18 @@ class SessionActivity : Activity() {
         dragMarker = findViewById(R.id.dragMarker)
         sessionTopBar = findViewById(R.id.sessionTopBar)
         sessionPill = findViewById(R.id.sessionPill)
+        connectOverlay = findViewById(R.id.connectOverlay)
+        connectProgress = findViewById(R.id.connectProgress)
+        connectName = findViewById(R.id.connectName)
+        connectMessage = findViewById(R.id.connectMessage)
+        connectRetry = findViewById(R.id.connectRetry)
+        connectRetry.setOnClickListener {
+            pairingRejected = false
+            reconnectAttempt = 0
+            startKeepAlive()
+            reconnectNow()
+        }
+        sessionPath = findViewById(R.id.sessionPath)
 
         host = intent.getStringExtra("host") ?: ""
         port = intent.getIntExtra("port", 47800)
@@ -213,8 +234,9 @@ class SessionActivity : Activity() {
             if (active != null) laptopLabel = laptopName(active)
         } catch (_: Exception) {
         }
-        findViewById<TextView>(R.id.sessionName).text =
-            laptopLabel.ifBlank { getString(R.string.app_name) }
+        val laptopTitle = laptopLabel.ifBlank { getString(R.string.app_name) }
+        findViewById<TextView>(R.id.sessionName).text = laptopTitle
+        connectName.text = laptopTitle
 
         // Keep the video centred and letterboxed to the desktop aspect ratio.
         videoContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
@@ -222,7 +244,7 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
 
@@ -390,15 +412,16 @@ class SessionActivity : Activity() {
         qualityButton?.setOnClickListener {
             qualityIndex = (qualityIndex + 1) % QUALITY_NAMES.size
             PairingStore.saveQualityIndex(this, qualityIndex)
-            qualityIndex = PairingStore.loadQualityIndex(this, QUALITY_NAMES.size)
-        updateQualityLabel()
+            updateQualityLabel()
             if (connected) session.setManualQuality(qualityIndex)
         }
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
+            val report = session.connectionReport() +
+                if (fullStats.isNotEmpty()) "\n\n" + fullStats else ""
             AlertDialog.Builder(this, R.style.HostDialog)
                 .setTitle(R.string.dlg_report_title)
-                .setMessage(session.connectionReport())
+                .setMessage(report)
                 .setPositiveButton(R.string.action_ok, null)
                 .show()
         }
@@ -414,7 +437,19 @@ class SessionActivity : Activity() {
             if (hasFocus) mainHandler.removeCallbacks(hideControlsRunnable) else scheduleHideControls()
         }
         setPill(SessionEvent.STARTED)
+        showConnect(getString(R.string.connect_phase_finding))
         showControls()
+    }
+
+    /** Centered connecting view: a spinner and phase text, or the error and Retry (#183). */
+    private fun showConnect(message: String, error: Boolean = false) {
+        connectProgress.visibility = if (error) View.GONE else View.VISIBLE
+        connectMessage.text = message
+        connectMessage.setTextColor(getColor(if (error) R.color.rc_danger else R.color.rc_dim))
+        connectRetry.visibility = if (error) View.VISIBLE else View.GONE
+        // The overlay is the only status text; clear any old stats or countdown line.
+        statsText.text = ""
+        connectOverlay.visibility = View.VISIBLE
     }
 
     /** Set the top bar pill text for a session event. */
@@ -426,6 +461,21 @@ class SessionActivity : Activity() {
             SessionPill.OFFLINE -> R.string.pill_offline
         }
         sessionPill?.text = getString(res)
+        if (event != SessionEvent.CONNECTED) sessionPath?.visibility = View.GONE
+    }
+
+    /** Show the link path (direct or relay) in the top bar once connected (#182). */
+    private fun updatePathLabel() {
+        val view = sessionPath ?: return
+        view.text = when (session.path) {
+            "relay" -> getString(R.string.pill_path_relay)
+            "direct" -> getString(R.string.pill_path_direct)
+            else -> {
+                view.visibility = View.GONE
+                return
+            }
+        }
+        view.visibility = View.VISIBLE
     }
 
     /** Copy the session numbers as plain text, to paste into an issue (#56). */
@@ -487,13 +537,23 @@ class SessionActivity : Activity() {
     }
 
     private fun updateQualityLabel() {
-        qualityButton?.text = getString(R.string.key_quality, getString(QUALITY_NAMES[qualityIndex]))
+        val preset = getString(QUALITY_NAMES[qualityIndex])
+        val n = if (::session.isInitialized) session.numbers() else null
+        qualityButton?.text = if (n != null && !n.fps.isNaN() && !n.kbps.isNaN()) {
+            getString(R.string.key_quality_stats, preset, n.fps, n.kbps)
+        } else {
+            getString(R.string.key_quality, preset)
+        }
     }
+
+    /** The stats overlay shows two short lines; the report dialog shows the full text (#177). */
+    private fun shortStats(text: String): String = text.lines().take(2).joinToString("\n")
 
     // -- keyboard row (#59) -------------------------------------------------
 
-    /** Build the optional row: Ctrl, Alt, Shift, Win, F1..F24, media keys and Copy info. */
+    /** Build the optional row: Modifiers, F1-F12, F13-F24, Media and Copy info groups (#194). */
     private fun buildKeyRow() {
+        val modsRow = addKeyGroup(R.string.key_group_modifiers)
         val mods = listOf(
             getString(R.string.label_ctrl) to MOD_CTRL,
             getString(R.string.label_alt) to MOD_ALT,
@@ -501,21 +561,24 @@ class SessionActivity : Activity() {
             getString(R.string.label_win) to MOD_SUPER,
         )
         for ((label, bit) in mods) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, modsRow)
             b.setOnClickListener {
                 activeModifiers = SessionUi.toggleModifier(activeModifiers, bit)
                 updateModifierButtons()
             }
-            keyRow.addView(b)
             modifierButtons.add(b to bit)
         }
         // F1..F24: one keysym range (KEY_F1 + i) covers all of them (#139).
+        // Two labelled groups keep F1 and F13 apart (#194).
+        val f1Row = addKeyGroup(R.string.key_group_f1_f12)
+        val f2Row = addKeyGroup(R.string.key_group_f13_f24)
         for (i in 0 until 24) {
-            val b = makeRowButton(getString(R.string.f_key_label, i + 1))
+            val row = if (i < 12) f1Row else f2Row
+            val b = makeRowButton(getString(R.string.f_key_label, i + 1), row)
             b.setOnClickListener { sendKeyWithModifiers(KEY_F1 + i) }
-            keyRow.addView(b)
         }
         // Media keys (#139): keysyms above 0xFFFF, sent as EV_KEY_EXT.
+        val mediaRow = addKeyGroup(R.string.key_group_media)
         val media = listOf(
             getString(R.string.media_play) to KEY_MEDIA_PLAY_PAUSE,
             getString(R.string.media_prev) to KEY_MEDIA_PREV,
@@ -526,21 +589,46 @@ class SessionActivity : Activity() {
             getString(R.string.media_vol_up) to KEY_MEDIA_VOLUME_UP,
         )
         for ((label, keysym) in media) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, mediaRow)
             b.setOnClickListener { sendMediaKey(keysym) }
-            keyRow.addView(b)
         }
+        val infoRow = addKeyGroup(R.string.key_group_info)
         // #56: here and not in the bar below, where it would push the text field off a small phone.
-        val copy = makeRowButton(getString(R.string.action_copy_info))
+        val copy = makeRowButton(getString(R.string.action_copy_info), infoRow)
         copy.setOnClickListener { copyDiagnostics() }
-        keyRow.addView(copy)
         updateModifierButtons()
     }
 
-    private fun makeRowButton(label: String): Button {
-        val b = layoutInflater.inflate(R.layout.item_key, keyRow, false) as Button
+    /** Add one labelled group to the key row and return the row for its buttons (#194). */
+    private fun addKeyGroup(labelRes: Int): LinearLayout {
+        if (keyRow.childCount > 0) {
+            // A thin spacer between groups; height 1 so the gap does not grow the row.
+            val gap = View(this)
+            keyRow.addView(gap, LinearLayout.LayoutParams(resources.getDimensionPixelSize(R.dimen.space_3), 1))
+        }
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER_HORIZONTAL
+        val label = TextView(this)
+        label.setText(labelRes)
+        label.setTextColor(getColor(R.color.rc_dim))
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_cap))
+        label.gravity = Gravity.CENTER
+        column.addView(label)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        column.addView(row)
+        keyRow.addView(column)
+        return row
+    }
+
+    /** Make a key button and add it to the group row. */
+    private fun makeRowButton(label: String, row: LinearLayout): Button {
+        val b = layoutInflater.inflate(R.layout.item_key, row, false) as Button
         b.text = label
         b.contentDescription = label
+        row.addView(b)
         return b
     }
 
@@ -627,15 +715,33 @@ class SessionActivity : Activity() {
                 session.setManualQuality(qualityIndex)
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
-                statsText.text = getString(R.string.status_connected, width, height, fps, handshakeMs)
                 setPill(SessionEvent.CONNECTED)
+                showConnect(getString(R.string.connect_phase_waiting))
+                updatePathLabel()
+                updateQualityLabel()
                 showControls()
+            }
+        }
+
+        override fun onHandshake() {
+            mainHandler.post {
+                if (!destroyed) showConnect(getString(R.string.connect_phase_handshake))
+            }
+        }
+
+        override fun onFirstFrame() {
+            mainHandler.post {
+                if (!destroyed) connectOverlay.visibility = View.GONE
             }
         }
 
         override fun onStats(text: String) {
             mainHandler.post {
-                if (!destroyed && connected) statsText.text = text
+                if (!destroyed && connected) {
+                    fullStats = text
+                    statsText.text = shortStats(text)
+                    updateQualityLabel()
+                }
             }
         }
 
@@ -765,10 +871,7 @@ class SessionActivity : Activity() {
         stopKeepAlive()
         setPill(SessionEvent.STOPPED)
         showControls()
-        statsText.text = getString(R.string.status_stop_retry, message)
-        mainHandler.postDelayed({
-            if (!destroyed && !isFinishing) finish()
-        }, 1800)
+        showConnect(message, error = true)
     }
 
     private fun createSession(): RemoteSession =
@@ -782,6 +885,7 @@ class SessionActivity : Activity() {
         reconnectAttempt++
         setPill(SessionEvent.RETRY)
         showControls()
+        showConnect(getString(R.string.status_reconnecting))
         statsText.text = getString(R.string.status_reconnecting_in, message, delayMs / 1000.0)
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
@@ -804,11 +908,11 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
         setPill(SessionEvent.STARTED)
-        statsText.text = getString(R.string.status_reconnecting)
+        showConnect(getString(R.string.connect_phase_finding))
         session.start(surface)
     }
 
