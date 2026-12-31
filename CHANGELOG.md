@@ -566,6 +566,7 @@ Test environment and fixes found by running the app.
 ### Added
 
 - **Android connecting state and Retry (#183):** while a session connects, the session screen shows a centered progress spinner, the laptop name and a short phase message (finding the laptop, handshake, waiting for the first frame). The overlay hides when the first decoded frame is on screen. On a pairing error the screen no longer closes by itself; it shows the error with a Retry button.
+- **Android session path label (#182):** the session top bar shows a small `Direct` or `Relay` chip next to the connection pill when a session is connected. It hides on disconnect and with the controls.
 
 - **Test environment** (Linux VM, no root): `scripts/test_env.sh` downloads and
   sets up the toolchain, an Xvfb virtual display, Android 11 (API 30) emulator

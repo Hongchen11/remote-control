@@ -234,6 +234,8 @@
     <string name="laptop_where_port">%1$s · port %2$d</string>
     <string name="laptop_where_tailscale">%1$s · Tailscale</string>
     <string name="laptop_chevron">›</string>
+    <string name="pill_path_direct">Direct</string>
+    <string name="pill_path_relay">Relay</string>
     <string name="pill_connected">Connected</string>
     <string name="pill_reconnecting">Reconnecting</string>
     <string name="pill_offline">Not connected</string>

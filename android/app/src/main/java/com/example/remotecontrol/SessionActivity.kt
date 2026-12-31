@@ -79,6 +79,7 @@ class SessionActivity : Activity() {
     private lateinit var connectName: TextView
     private lateinit var connectMessage: TextView
     private lateinit var connectRetry: Button
+    private var sessionPath: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -214,6 +215,7 @@ class SessionActivity : Activity() {
             startKeepAlive()
             reconnectNow()
         }
+        sessionPath = findViewById(R.id.sessionPath)
 
         host = intent.getStringExtra("host") ?: ""
         port = intent.getIntExtra("port", 47800)
@@ -456,6 +458,21 @@ class SessionActivity : Activity() {
             SessionPill.OFFLINE -> R.string.pill_offline
         }
         sessionPill?.text = getString(res)
+        if (event != SessionEvent.CONNECTED) sessionPath?.visibility = View.GONE
+    }
+
+    /** Show the link path (direct or relay) in the top bar once connected (#182). */
+    private fun updatePathLabel() {
+        val view = sessionPath ?: return
+        view.text = when (session.path) {
+            "relay" -> getString(R.string.pill_path_relay)
+            "direct" -> getString(R.string.pill_path_direct)
+            else -> {
+                view.visibility = View.GONE
+                return
+            }
+        }
+        view.visibility = View.VISIBLE
     }
 
     /** Copy the session numbers as plain text, to paste into an issue (#56). */
@@ -659,6 +676,7 @@ class SessionActivity : Activity() {
                 if (privateWanted) session.setPrivate(true)
                 setPill(SessionEvent.CONNECTED)
                 showConnect(getString(R.string.connect_phase_waiting))
+                updatePathLabel()
                 showControls()
             }
         }
