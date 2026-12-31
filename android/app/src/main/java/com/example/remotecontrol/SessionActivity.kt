@@ -69,6 +69,8 @@ class SessionActivity : Activity() {
     private var zoomShown = 100
     private lateinit var session: RemoteSession
     private var qualityButton: Button? = null
+    // #177: full stats text for the report dialog; the overlay shows two short lines.
+    private var fullStats = ""
     private var privateButton: Button? = null
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
@@ -410,15 +412,16 @@ class SessionActivity : Activity() {
         qualityButton?.setOnClickListener {
             qualityIndex = (qualityIndex + 1) % QUALITY_NAMES.size
             PairingStore.saveQualityIndex(this, qualityIndex)
-            qualityIndex = PairingStore.loadQualityIndex(this, QUALITY_NAMES.size)
-        updateQualityLabel()
+            updateQualityLabel()
             if (connected) session.setManualQuality(qualityIndex)
         }
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
+            val report = session.connectionReport() +
+                if (fullStats.isNotEmpty()) "\n\n" + fullStats else ""
             AlertDialog.Builder(this, R.style.HostDialog)
                 .setTitle(R.string.dlg_report_title)
-                .setMessage(session.connectionReport())
+                .setMessage(report)
                 .setPositiveButton(R.string.action_ok, null)
                 .show()
         }
@@ -534,8 +537,17 @@ class SessionActivity : Activity() {
     }
 
     private fun updateQualityLabel() {
-        qualityButton?.text = getString(R.string.key_quality, getString(QUALITY_NAMES[qualityIndex]))
+        val preset = getString(QUALITY_NAMES[qualityIndex])
+        val n = if (::session.isInitialized) session.numbers() else null
+        qualityButton?.text = if (n != null && !n.fps.isNaN() && !n.kbps.isNaN()) {
+            getString(R.string.key_quality_stats, preset, n.fps, n.kbps)
+        } else {
+            getString(R.string.key_quality, preset)
+        }
     }
+
+    /** The stats overlay shows two short lines; the report dialog shows the full text (#177). */
+    private fun shortStats(text: String): String = text.lines().take(2).joinToString("\n")
 
     // -- keyboard row (#59) -------------------------------------------------
 
@@ -677,6 +689,7 @@ class SessionActivity : Activity() {
                 setPill(SessionEvent.CONNECTED)
                 showConnect(getString(R.string.connect_phase_waiting))
                 updatePathLabel()
+                updateQualityLabel()
                 showControls()
             }
         }
@@ -695,7 +708,11 @@ class SessionActivity : Activity() {
 
         override fun onStats(text: String) {
             mainHandler.post {
-                if (!destroyed && connected) statsText.text = text
+                if (!destroyed && connected) {
+                    fullStats = text
+                    statsText.text = shortStats(text)
+                    updateQualityLabel()
+                }
             }
         }
 
