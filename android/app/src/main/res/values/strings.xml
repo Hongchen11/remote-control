@@ -149,6 +149,11 @@
     <string name="quality_low">Low</string>
     <string name="quality_med">Med</string>
     <string name="quality_high">High</string>
+    <string name="key_group_modifiers">Modifiers</string>
+    <string name="key_group_f1_f12">F1-F12</string>
+    <string name="key_group_f13_f24">F13-F24</string>
+    <string name="key_group_media">Media</string>
+    <string name="key_group_info">Info</string>
     <string name="label_ctrl">Ctrl</string>
     <string name="label_alt">Alt</string>
     <string name="label_shift">Shift</string>

@@ -551,8 +551,9 @@ class SessionActivity : Activity() {
 
     // -- keyboard row (#59) -------------------------------------------------
 
-    /** Build the optional row: Ctrl, Alt, Shift, Win, F1..F24, media keys and Copy info. */
+    /** Build the optional row: Modifiers, F1-F12, F13-F24, Media and Copy info groups (#194). */
     private fun buildKeyRow() {
+        val modsRow = addKeyGroup(R.string.key_group_modifiers)
         val mods = listOf(
             getString(R.string.label_ctrl) to MOD_CTRL,
             getString(R.string.label_alt) to MOD_ALT,
@@ -560,21 +561,24 @@ class SessionActivity : Activity() {
             getString(R.string.label_win) to MOD_SUPER,
         )
         for ((label, bit) in mods) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, modsRow)
             b.setOnClickListener {
                 activeModifiers = SessionUi.toggleModifier(activeModifiers, bit)
                 updateModifierButtons()
             }
-            keyRow.addView(b)
             modifierButtons.add(b to bit)
         }
         // F1..F24: one keysym range (KEY_F1 + i) covers all of them (#139).
+        // Two labelled groups keep F1 and F13 apart (#194).
+        val f1Row = addKeyGroup(R.string.key_group_f1_f12)
+        val f2Row = addKeyGroup(R.string.key_group_f13_f24)
         for (i in 0 until 24) {
-            val b = makeRowButton(getString(R.string.f_key_label, i + 1))
+            val row = if (i < 12) f1Row else f2Row
+            val b = makeRowButton(getString(R.string.f_key_label, i + 1), row)
             b.setOnClickListener { sendKeyWithModifiers(KEY_F1 + i) }
-            keyRow.addView(b)
         }
         // Media keys (#139): keysyms above 0xFFFF, sent as EV_KEY_EXT.
+        val mediaRow = addKeyGroup(R.string.key_group_media)
         val media = listOf(
             getString(R.string.media_play) to KEY_MEDIA_PLAY_PAUSE,
             getString(R.string.media_prev) to KEY_MEDIA_PREV,
@@ -585,21 +589,46 @@ class SessionActivity : Activity() {
             getString(R.string.media_vol_up) to KEY_MEDIA_VOLUME_UP,
         )
         for ((label, keysym) in media) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, mediaRow)
             b.setOnClickListener { sendMediaKey(keysym) }
-            keyRow.addView(b)
         }
+        val infoRow = addKeyGroup(R.string.key_group_info)
         // #56: here and not in the bar below, where it would push the text field off a small phone.
-        val copy = makeRowButton(getString(R.string.action_copy_info))
+        val copy = makeRowButton(getString(R.string.action_copy_info), infoRow)
         copy.setOnClickListener { copyDiagnostics() }
-        keyRow.addView(copy)
         updateModifierButtons()
     }
 
-    private fun makeRowButton(label: String): Button {
-        val b = layoutInflater.inflate(R.layout.item_key, keyRow, false) as Button
+    /** Add one labelled group to the key row and return the row for its buttons (#194). */
+    private fun addKeyGroup(labelRes: Int): LinearLayout {
+        if (keyRow.childCount > 0) {
+            // A thin spacer between groups; height 1 so the gap does not grow the row.
+            val gap = View(this)
+            keyRow.addView(gap, LinearLayout.LayoutParams(resources.getDimensionPixelSize(R.dimen.space_3), 1))
+        }
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER_HORIZONTAL
+        val label = TextView(this)
+        label.setText(labelRes)
+        label.setTextColor(getColor(R.color.rc_dim))
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_cap))
+        label.gravity = Gravity.CENTER
+        column.addView(label)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        column.addView(row)
+        keyRow.addView(column)
+        return row
+    }
+
+    /** Make a key button and add it to the group row. */
+    private fun makeRowButton(label: String, row: LinearLayout): Button {
+        val b = layoutInflater.inflate(R.layout.item_key, row, false) as Button
         b.text = label
         b.contentDescription = label
+        row.addView(b)
         return b
     }
 
