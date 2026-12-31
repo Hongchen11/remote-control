@@ -73,6 +73,12 @@ class SessionActivity : Activity() {
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
+    // #183: connecting overlay with the laptop name, phase text and Retry.
+    private lateinit var connectOverlay: View
+    private lateinit var connectProgress: View
+    private lateinit var connectName: TextView
+    private lateinit var connectMessage: TextView
+    private lateinit var connectRetry: Button
     // #51: private mode switch state.
     private var privateWanted = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -197,6 +203,17 @@ class SessionActivity : Activity() {
         dragMarker = findViewById(R.id.dragMarker)
         sessionTopBar = findViewById(R.id.sessionTopBar)
         sessionPill = findViewById(R.id.sessionPill)
+        connectOverlay = findViewById(R.id.connectOverlay)
+        connectProgress = findViewById(R.id.connectProgress)
+        connectName = findViewById(R.id.connectName)
+        connectMessage = findViewById(R.id.connectMessage)
+        connectRetry = findViewById(R.id.connectRetry)
+        connectRetry.setOnClickListener {
+            pairingRejected = false
+            reconnectAttempt = 0
+            startKeepAlive()
+            reconnectNow()
+        }
 
         host = intent.getStringExtra("host") ?: ""
         port = intent.getIntExtra("port", 47800)
@@ -213,8 +230,9 @@ class SessionActivity : Activity() {
             if (active != null) laptopLabel = laptopName(active)
         } catch (_: Exception) {
         }
-        findViewById<TextView>(R.id.sessionName).text =
-            laptopLabel.ifBlank { getString(R.string.app_name) }
+        val laptopTitle = laptopLabel.ifBlank { getString(R.string.app_name) }
+        findViewById<TextView>(R.id.sessionName).text = laptopTitle
+        connectName.text = laptopTitle
 
         // Keep the video centred and letterboxed to the desktop aspect ratio.
         videoContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
@@ -222,7 +240,7 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
 
@@ -414,7 +432,19 @@ class SessionActivity : Activity() {
             if (hasFocus) mainHandler.removeCallbacks(hideControlsRunnable) else scheduleHideControls()
         }
         setPill(SessionEvent.STARTED)
+        showConnect(getString(R.string.connect_phase_finding))
         showControls()
+    }
+
+    /** Centered connecting view: a spinner and phase text, or the error and Retry (#183). */
+    private fun showConnect(message: String, error: Boolean = false) {
+        connectProgress.visibility = if (error) View.GONE else View.VISIBLE
+        connectMessage.text = message
+        connectMessage.setTextColor(getColor(if (error) R.color.rc_danger else R.color.rc_dim))
+        connectRetry.visibility = if (error) View.VISIBLE else View.GONE
+        // The overlay is the only status text; clear any old stats or countdown line.
+        statsText.text = ""
+        connectOverlay.visibility = View.VISIBLE
     }
 
     /** Set the top bar pill text for a session event. */
@@ -627,9 +657,21 @@ class SessionActivity : Activity() {
                 session.setManualQuality(qualityIndex)
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
-                statsText.text = getString(R.string.status_connected, width, height, fps, handshakeMs)
                 setPill(SessionEvent.CONNECTED)
+                showConnect(getString(R.string.connect_phase_waiting))
                 showControls()
+            }
+        }
+
+        override fun onHandshake() {
+            mainHandler.post {
+                if (!destroyed) showConnect(getString(R.string.connect_phase_handshake))
+            }
+        }
+
+        override fun onFirstFrame() {
+            mainHandler.post {
+                if (!destroyed) connectOverlay.visibility = View.GONE
             }
         }
 
@@ -765,10 +807,7 @@ class SessionActivity : Activity() {
         stopKeepAlive()
         setPill(SessionEvent.STOPPED)
         showControls()
-        statsText.text = getString(R.string.status_stop_retry, message)
-        mainHandler.postDelayed({
-            if (!destroyed && !isFinishing) finish()
-        }, 1800)
+        showConnect(message, error = true)
     }
 
     private fun createSession(): RemoteSession =
@@ -782,6 +821,7 @@ class SessionActivity : Activity() {
         reconnectAttempt++
         setPill(SessionEvent.RETRY)
         showControls()
+        showConnect(getString(R.string.status_reconnecting))
         statsText.text = getString(R.string.status_reconnecting_in, message, delayMs / 1000.0)
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
@@ -804,11 +844,11 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
         setPill(SessionEvent.STARTED)
-        statsText.text = getString(R.string.status_reconnecting)
+        showConnect(getString(R.string.connect_phase_finding))
         session.start(surface)
     }
 

@@ -74,6 +74,10 @@
     <string name="cd_quality">Video quality</string>
     <string name="drag_locked">drag locked: tap to release</string>
     <string name="status_connecting">Connecting...</string>
+    <string name="action_retry">Retry</string>
+    <string name="connect_phase_finding">Finding the laptop...</string>
+    <string name="connect_phase_handshake">Handshaking with the laptop...</string>
+    <string name="connect_phase_waiting">Waiting for the first frame...</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_ok">OK</string>
     <string name="toast_not_connected">Not connected yet. Wait for the laptop screen, then try again.</string>
@@ -168,7 +172,6 @@
     <string name="power_warn_lock">The laptop screen locks.</string>
     <string name="dlg_power_confirm">%1$s the laptop?</string>
     <string name="toast_sending_action">Sending %1$s...</string>
-    <string name="status_connected">Connected %1$dx%2$d@%3$d  handshake %4$.1f ms</string>
     <string name="clip_laptop_unavailable">Laptop clipboard is not available. On Linux, install xclip.</string>
     <string name="clip_laptop_empty">Laptop clipboard is empty. Copy some text on the laptop first.</string>
     <string name="clip_laptop_copied">Laptop clipboard copied to the phone (%1$d characters).</string>
@@ -185,7 +188,6 @@
     <string name="dlg_new_code_msg">The laptop now uses this code. Write it down; the old code no longer works.\n\n%1$s</string>
     <string name="action_copy">Copy</string>
     <string name="toast_code_copied">Code copied.</string>
-    <string name="status_stop_retry">%1$s\nGoing back to edit the laptop details...</string>
     <string name="status_reconnecting_in">Disconnected: %1$s\nReconnecting in %2$.0f s...</string>
     <string name="status_screen_not_ready">screen not ready. Keep the app open.</string>
     <string name="status_reconnecting">Reconnecting...</string>
